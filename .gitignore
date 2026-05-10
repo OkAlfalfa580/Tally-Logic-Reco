@@ -1,0 +1,12 @@
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+node_modules/
+
+# Sample/private ledger exports — never commit real retailer data
+*.xlsx
+*.xls
+!sample/*.xlsx

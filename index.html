@@ -1,0 +1,3174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tally vs Logic Reconciliation</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --surface: #ffffff;
+    --border: #e5e2dc;
+    --border-strong: #c8c3b8;
+    --text: #1a1a1a;
+    --muted: #6b6b6b;
+    --accent: #1f4e78;
+    --accent-light: #d9e1f2;
+    --ok: #2e7d32;
+    --ok-bg: #e8f5e9;
+    --warn: #b8860b;
+    --warn-bg: #fff8e1;
+    --gap: #c62828;
+    --gap-bg: #ffebee;
+    --shadow: 0 1px 2px rgba(0,0,0,0.04);
+    --shadow-lg: 0 4px 12px rgba(0,0,0,0.06);
+    --radius: 4px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0;
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-image: radial-gradient(circle at 1px 1px, rgba(0,0,0,0.025) 1px, transparent 0);
+    background-size: 20px 20px;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .app { position: relative; z-index: 1; }
+  header.topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: var(--shadow);
+  }
+  .topbar h1 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .topbar h1 .accent { color: var(--accent); }
+  .topbar .meta {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 24px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card h2 {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin: 0 0 16px 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .card h3 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0 0 10px 0;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.12s ease;
+  }
+  .btn:hover { background: var(--bg); border-color: var(--accent); }
+  .btn.primary {
+    background: var(--accent);
+    color: white;
+    border-color: var(--accent);
+  }
+  .btn.primary:hover { background: #163c5d; }
+  .btn.danger { color: var(--gap); border-color: var(--gap); }
+  .btn.danger:hover { background: var(--gap-bg); }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .dropzone {
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: 40px;
+    text-align: center;
+    background: var(--bg);
+    transition: all 0.15s ease;
+    cursor: pointer;
+  }
+  .dropzone.drag {
+    border-color: var(--accent);
+    background: var(--accent-light);
+  }
+  .dropzone p { margin: 6px 0; }
+  .dropzone .icon {
+    font-size: 40px;
+    color: var(--muted);
+    margin-bottom: 8px;
+    line-height: 1;
+  }
+  .dropzone .hint {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  input[type="text"], input[type="date"], select, textarea {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font-family: inherit;
+    font-size: 13px;
+    background: var(--surface);
+    color: var(--text);
+  }
+  input[type="text"]:focus, input[type="date"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-light);
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .field { margin-bottom: 14px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .row > .field { flex: 1; min-width: 200px; }
+
+  table.data {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+  }
+  table.data th {
+    text-align: left;
+    padding: 10px 12px;
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    border-bottom: 2px solid var(--border-strong);
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+  }
+  table.data td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  table.data tr:hover td { background: var(--bg); }
+  table.data td.num { text-align: right; }
+  table.data td.dim { color: var(--muted); font-size: 12px; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 999px;
+    border: 1px solid;
+  }
+  .badge.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-bg); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+  .badge.gap { color: var(--gap); border-color: var(--gap); background: var(--gap-bg); }
+  .badge.muted { color: var(--muted); border-color: var(--border-strong); background: var(--bg); }
+
+  .file-list {
+    list-style: none;
+    margin: 12px 0 0 0;
+    padding: 0;
+  }
+  .file-list li {
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+  }
+  .file-list .filename {
+    flex: 1;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+  }
+  .file-list .source-tag {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+  }
+  .file-list .source-tag.tally { background: #e3f2fd; color: #1565c0; }
+  .file-list .source-tag.logic { background: #f3e5f5; color: #6a1b9a; }
+  .file-list .source-tag.unknown { background: var(--gap-bg); color: var(--gap); }
+  .file-list select { width: auto; min-width: 120px; }
+  .file-list .remove {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+    padding: 4px 8px;
+  }
+  .file-list .remove:hover { color: var(--gap); }
+
+  .tabs {
+    display: flex;
+    gap: 2px;
+    border-bottom: 2px solid var(--border-strong);
+    margin-bottom: 16px;
+  }
+  .tabs button {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    padding: 10px 16px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .tabs button.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .tabs button:hover:not(.active) {
+    color: var(--text);
+  }
+  .tabs .count {
+    margin-left: 6px;
+    font-size: 11px;
+    background: var(--bg);
+    padding: 1px 6px;
+    border-radius: 999px;
+    color: var(--muted);
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+  }
+  .stat {
+    padding: 12px 16px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .stat .label {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+  .stat .value {
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .stat .value.gap { color: var(--gap); }
+  .stat .value.ok { color: var(--ok); }
+  .stat .sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  .filter-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .filter-bar input, .filter-bar select {
+    width: auto;
+    min-width: 140px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: var(--text);
+    color: white;
+    padding: 12px 20px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    box-shadow: var(--shadow-lg);
+    z-index: 1000;
+    animation: slideUp 0.2s ease-out;
+  }
+  @keyframes slideUp {
+    from { transform: translateY(20px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .empty {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+  }
+  .empty .icon { font-size: 36px; margin-bottom: 12px; opacity: 0.5; }
+
+  /* Home view & session list */
+  .home-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .home-header h2 {
+    font-size: 22px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    text-transform: none;
+    border: none;
+    padding: 0;
+  }
+  .home-header h2 .count-badge {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-left: 10px;
+  }
+
+  .session-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .session-row {
+    display: grid;
+    grid-template-columns: 2fr 1.2fr 1fr 1fr 1.2fr auto;
+    gap: 16px;
+    align-items: center;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .session-row:hover {
+    border-color: var(--accent);
+    box-shadow: var(--shadow-lg);
+  }
+  .session-row .name {
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .session-row .period {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .session-row .stat-cell {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .session-row .stat-cell strong {
+    color: var(--text);
+    font-size: 13px;
+    display: block;
+    font-variant-numeric: tabular-nums;
+  }
+  .session-row .actions {
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .session-row:hover .actions { opacity: 1; }
+  .session-row .actions button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 3px;
+  }
+  .session-row .actions button:hover {
+    background: var(--bg);
+    color: var(--text);
+  }
+  .session-row .actions button.delete:hover {
+    background: var(--gap-bg);
+    color: var(--gap);
+  }
+  .session-list-header {
+    display: grid;
+    grid-template-columns: 2fr 1.2fr 1fr 1fr 1.2fr auto;
+    gap: 16px;
+    padding: 8px 16px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+  }
+  .session-list-header .actions { width: 80px; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 24px;
+    max-width: 480px;
+    width: 90%;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.16);
+  }
+  .modal h3 {
+    margin: 0 0 12px 0;
+    font-size: 16px;
+  }
+  .modal p {
+    margin: 0 0 16px 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 16px;
+  }
+
+  .save-indicator {
+    font-size: 11px;
+    color: var(--muted);
+    font-style: italic;
+  }
+  .save-indicator.saved { color: var(--ok); font-style: normal; }
+
+  .row-act {
+    background: none;
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    padding: 3px 8px;
+    font-size: 11px;
+    border-radius: 3px;
+    cursor: pointer;
+    margin-right: 3px;
+    font-family: inherit;
+  }
+  .row-act:hover {
+    border-color: var(--accent);
+    background: var(--accent-light);
+  }
+
+  /* Settings panel */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .settings-grid .field { margin-bottom: 0; }
+  .settings-grid input { font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+  .settings-grid textarea {
+    width: 100%; padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    background: var(--surface);
+    resize: vertical;
+    min-height: 60px;
+  }
+
+  .breadcrumb {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  .breadcrumb a {
+    color: var(--accent);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .breadcrumb a:hover { text-decoration: underline; }
+
+  .pass-legend {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+  .pass-legend code {
+    background: var(--bg);
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--text);
+  }
+
+  .hidden { display: none !important; }
+  .scroll-table {
+    max-height: 600px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  /* phase 1 specific */
+  .phase-banner {
+    background: var(--warn-bg);
+    color: var(--warn);
+    padding: 8px 16px;
+    font-size: 12px;
+    text-align: center;
+    border-bottom: 1px solid #e6c980;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+<div class="phase-banner">
+  Phase 3 (full feature set). Manual override, settings, and Excel export now available.
+</div>
+
+<header class="topbar">
+  <h1>Tally <span class="accent">↔</span> Logic Reconciliation</h1>
+  <span class="meta" id="meta-info">No reconciliation loaded</span>
+</header>
+
+<main>
+
+<!-- ========== HOME VIEW ========== -->
+<div id="view-home">
+  <div class="home-header">
+    <h2>Reconciliations <span class="count-badge" id="session-count"></span></h2>
+    <button class="btn primary" id="btn-new">+ New Reconciliation</button>
+  </div>
+
+  <div id="session-list-container">
+    <!-- populated by renderSessionList -->
+  </div>
+</div>
+
+<!-- ========== SETUP VIEW ========== -->
+<div id="view-setup" class="hidden">
+
+<div class="breadcrumb">
+  <a id="setup-back-home">← All reconciliations</a>
+</div>
+
+<div class="card">
+  <h2>1. Retailer & Period</h2>
+  <div class="row">
+    <div class="field">
+      <label>Retailer name</label>
+      <input type="text" id="retailer-name" placeholder="e.g., Padhi Lifestyle (MFK-GRC)">
+    </div>
+    <div class="field">
+      <label>Period from</label>
+      <input type="date" id="period-from" value="2025-04-01">
+    </div>
+    <div class="field">
+      <label>Period to</label>
+      <input type="date" id="period-to" value="2026-03-31">
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. Upload Files</h2>
+  <div class="dropzone" id="dropzone">
+    <div class="icon">⬆</div>
+    <p><strong>Drop Tally and Logic ledger files here</strong></p>
+    <p class="hint">Or click to select. Filenames must start with <code style="background: var(--bg); padding: 1px 6px; border-radius: 3px; font-family: 'IBM Plex Mono', monospace; font-size: 11px;">Tally_</code> or <code style="background: var(--bg); padding: 1px 6px; border-radius: 3px; font-family: 'IBM Plex Mono', monospace; font-size: 11px;">Logic_</code></p>
+    <input type="file" id="file-input" accept=".xlsx,.xls" multiple style="display:none">
+  </div>
+  <ul class="file-list" id="file-list"></ul>
+</div>
+
+<div class="card" id="inventory-card" style="display:none">
+  <h2>3. File Inventory</h2>
+  <div id="inventory-content"></div>
+  <div style="margin-top: 16px; display: flex; gap: 8px; justify-content: flex-end;">
+    <button class="btn" id="btn-clear">Clear all</button>
+    <button class="btn primary" id="btn-reconcile">Run Reconciliation →</button>
+  </div>
+</div>
+
+</div>
+
+<!-- ========== RESULTS VIEW ========== -->
+<div id="view-results" class="hidden">
+
+<div class="breadcrumb" style="display: flex; justify-content: space-between; align-items: center;">
+  <span><a id="back-to-home">← All reconciliations</a></span>
+  <span class="save-indicator" id="save-indicator">Not saved</span>
+</div>
+
+<div class="card">
+  <h2>Summary</h2>
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+    <div style="flex: 1;">
+      <h3 id="result-retailer"></h3>
+      <p id="result-period" class="dim" style="margin-top: -6px; color: var(--muted); font-size: 12px;"></p>
+    </div>
+    <div style="display: flex; gap: 6px;">
+      <button class="btn primary" id="btn-export">⬇ Export Excel</button>
+      <button class="btn" id="btn-settings">⚙ Settings</button>
+      <button class="btn" id="btn-rerun" title="Re-upload files and re-run">↻ Re-run</button>
+      <button class="btn" id="btn-rename">Rename</button>
+      <button class="btn danger" id="btn-delete-session">Delete</button>
+    </div>
+  </div>
+  <div class="stats-grid" id="result-stats" style="margin-top: 16px;"></div>
+</div>
+
+<div class="card">
+  <h2>Account-level Closing Balance</h2>
+  <table class="data" id="balance-table">
+    <thead>
+      <tr>
+        <th>Account</th>
+        <th class="num">Tally Closing</th>
+        <th class="num">Logic Closing</th>
+        <th class="num">Difference (T-L)</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Transactions</h2>
+  <div class="tabs">
+    <button data-tab="matched" class="active">Matched <span class="count" id="count-matched">0</span></button>
+    <button data-tab="tally-only">In Tally Only <span class="count" id="count-tally-only">0</span></button>
+    <button data-tab="logic-only">In Logic Only <span class="count" id="count-logic-only">0</span></button>
+    <button data-tab="rectification">Rectification Entries <span class="count" id="count-rectification">0</span></button>
+  </div>
+
+  <div class="filter-bar" id="filter-bar">
+    <input type="text" id="filter-search" placeholder="Search ref, particulars, narration…">
+    <select id="filter-account"><option value="">All accounts</option></select>
+    <select id="filter-direction">
+      <option value="">All directions</option>
+      <option value="Dr">Dr only</option>
+      <option value="Cr">Cr only</option>
+    </select>
+    <select id="filter-pass" class="hidden">
+      <option value="">All match passes</option>
+      <option value="P1">P1 — bill ref</option>
+      <option value="P2">P2 — amt+date</option>
+      <option value="P3">P3 — scheme</option>
+      <option value="P4">P4 — cross-ledger ref</option>
+      <option value="P5">P5 — cross-ledger amt+date</option>
+      <option value="P6">P6 — amt mismatch</option>
+    </select>
+  </div>
+
+  <div class="scroll-table">
+    <table class="data" id="txn-table">
+      <thead></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="pass-legend">
+    <span><code>P1</code> exact bill ref + amount, same account</span>
+    <span><code>P2</code> amount + date ±7d, same account</span>
+    <span><code>P3</code> scheme/discount entries, same account</span>
+    <span><code>P4</code> exact bill ref, cross-account</span>
+    <span><code>P5</code> amount + date ±3d, cross-account</span>
+    <span><code>P6</code> same account+ref, amount differs</span>
+  </div>
+</div>
+
+</div>
+
+</main>
+</div>
+
+<script>
+'use strict';
+
+// ============================================================
+// STATE
+// ============================================================
+const state = {
+  files: [],          // { id, name, source: 'Tally'|'Logic'|'Unknown', accountTag, raw, parsed, accounts: [{tag, ...}] }
+  retailer: '',
+  periodFrom: '',
+  periodTo: '',
+  result: null,       // matching result
+  view: 'home',
+  sessionId: null,    // currently loaded session id (from storage)
+  settings: defaultSettings(),  // per-session settings (tolerances, custom prefixes)
+  manualOverrides: {            // user manual decisions; persisted with session
+    pairs: [],                  // [{ tallyId, logicId, note }]
+    excluded: [],               // [{ id, source, reason }]
+    unpaired: [],               // [{ tallyId, logicId }] — auto-matches the user broke
+  },
+  filter: { tab: 'matched', search: '', account: '', direction: '', pass: '' },
+};
+
+// ============================================================
+// STORAGE LAYER (localStorage wrapper)
+// ============================================================
+// Sessions stored as: recon_session_<id> -> JSON of session data
+// Index stored as: recon_sessions_index -> [{ id, retailer, periodFrom, periodTo, runAt, summary }]
+const STORAGE_KEY_INDEX = 'recon_sessions_index';
+const STORAGE_KEY_SESSION_PREFIX = 'recon_session_';
+
+function storageLoadIndex() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_INDEX);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    console.error('Failed to load session index', e);
+    return [];
+  }
+}
+
+function storageSaveIndex(index) {
+  try {
+    localStorage.setItem(STORAGE_KEY_INDEX, JSON.stringify(index));
+  } catch (e) {
+    console.error('Failed to save session index', e);
+    toast('Failed to save — storage may be full');
+  }
+}
+
+function storageLoadSession(id) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SESSION_PREFIX + id);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.error('Failed to load session', id, e);
+    return null;
+  }
+}
+
+function storageSaveSession(session) {
+  try {
+    localStorage.setItem(STORAGE_KEY_SESSION_PREFIX + session.id, JSON.stringify(session));
+    const index = storageLoadIndex();
+    const existing = index.findIndex(x => x.id === session.id);
+    const summary = sessionSummary(session);
+    if (existing >= 0) index[existing] = summary;
+    else index.push(summary);
+    storageSaveIndex(index);
+    return true;
+  } catch (e) {
+    console.error('Failed to save session', e);
+    if (e.name === 'QuotaExceededError') {
+      toast('Storage limit reached. Delete old reconciliations to make room.', 4000);
+    } else {
+      toast('Failed to save session');
+    }
+    return false;
+  }
+}
+
+function storageDeleteSession(id) {
+  localStorage.removeItem(STORAGE_KEY_SESSION_PREFIX + id);
+  const index = storageLoadIndex().filter(x => x.id !== id);
+  storageSaveIndex(index);
+}
+
+function sessionSummary(session) {
+  const r = session.result;
+  const totalT = r ? Object.values(r.accountBalances).reduce((s, v) => s + v.tally, 0) : 0;
+  const totalL = r ? Object.values(r.accountBalances).reduce((s, v) => s + v.logic, 0) : 0;
+  return {
+    id: session.id,
+    retailer: session.retailer,
+    periodFrom: session.periodFrom,
+    periodTo: session.periodTo,
+    runAt: session.runAt,
+    matchPctTally: r ? (r.matched / r.tally.length * 100) : 0,
+    totalTally: totalT,
+    totalLogic: totalL,
+    netDiff: totalT - totalL,
+    txnCount: r ? (r.tally.length + r.logic.length) : 0,
+  };
+}
+
+function buildSessionSnapshot() {
+  if (!state.result) return null;
+  const r = state.result;
+  const flatten = (t) => ({
+    id: t.id, source: t.source, account: t.account,
+    dateStr: t.dateStr,
+    drCr: t.drCr, particulars: t.particulars,
+    vchType: t.vchType, vchNo: t.vchNo,
+    docNo: t.docNo, narration: t.narration,
+    debit: t.debit, credit: t.credit,
+    amount: t.amount, direction: t.direction,
+    billRef: t.billRef,
+    matched: t.matched, matchId: t.matchId, matchPass: t.matchPass, matchNotes: t.matchNotes,
+  });
+  return {
+    id: state.sessionId || ('s_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
+    retailer: state.retailer,
+    periodFrom: state.periodFrom,
+    periodTo: state.periodTo,
+    runAt: r.runAt,
+    result: {
+      tally: r.tally.map(flatten),
+      logic: r.logic.map(flatten),
+      passes: r.passes,
+      matched: r.matched,
+      matchedLogic: r.matchedLogic,
+      accountBalances: r.accountBalances,
+      runAt: r.runAt,
+    },
+    settings: { ...state.settings },
+    manualOverrides: JSON.parse(JSON.stringify(state.manualOverrides)),
+    schemaVersion: 3,
+  };
+}
+
+function restoreSessionDates(session) {
+  for (const t of session.result.tally) t.date = new Date(t.dateStr);
+  for (const t of session.result.logic) t.date = new Date(t.dateStr);
+  return session;
+}
+
+// ============================================================
+// UTILITIES
+// ============================================================
+function $(id) { return document.getElementById(id); }
+function uid() { return Math.random().toString(36).slice(2, 9); }
+
+function fmtINR(n) {
+  if (n === null || n === undefined || isNaN(n)) return '';
+  if (n === 0) return '-';
+  const abs = Math.abs(n);
+  // Indian numbering format: 1,23,45,678
+  const sign = n < 0 ? '-' : '';
+  const fixed = abs.toFixed(0);
+  // Last 3 digits, then groups of 2
+  let result;
+  if (fixed.length <= 3) result = fixed;
+  else {
+    const last3 = fixed.slice(-3);
+    let rest = fixed.slice(0, -3);
+    const groups = [];
+    while (rest.length > 2) {
+      groups.unshift(rest.slice(-2));
+      rest = rest.slice(0, -2);
+    }
+    if (rest) groups.unshift(rest);
+    result = groups.join(',') + ',' + last3;
+  }
+  return sign + '₹' + result;
+}
+
+function fmtDate(s) {
+  if (!s) return '';
+  const d = (s instanceof Date) ? s : new Date(s);
+  if (isNaN(d.getTime())) return s;
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${String(d.getDate()).padStart(2,'0')}-${months[d.getMonth()]}-${d.getFullYear()}`;
+}
+
+function parseDateAny(v) {
+  if (!v) return null;
+  if (v instanceof Date) return v;
+  if (typeof v === 'number') {
+    // Excel serial date
+    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof v === 'string') {
+    const s = v.trim();
+    // Try DD/MM/YYYY
+    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+    // Try YYYY-MM-DD
+    m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    // Try DD-MMM-YYYY
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return d;
+  }
+  return null;
+}
+
+function toNum(v) {
+  if (v === null || v === undefined || v === '') return 0;
+  if (typeof v === 'number') return v;
+  const s = String(v).replace(/,/g, '').trim();
+  const n = parseFloat(s);
+  return isNaN(n) ? 0 : n;
+}
+
+function toast(msg, ms = 2500) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+
+function daysBetween(d1, d2) {
+  return Math.round(Math.abs(d1 - d2) / 86400000);
+}
+
+// ============================================================
+// FILE READING
+// ============================================================
+async function readFile(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  // CRITICAL: blankrows: true to preserve row indices; without this,
+  // xlsx.js drops rows where col A is blank, shifting all later rows up
+  // and breaking our row-based parsing (Tally header at row 7, Logic header at row 3).
+  const aoa = XLSX.utils.sheet_to_json(sheet, {
+    header: 1,
+    raw: true,
+    defval: null,
+    blankrows: true,
+  });
+  return { sheetName: wb.SheetNames[0], rows: aoa };
+}
+
+function detectSource(filename) {
+  // Filename-based detection. Convention: filename starts with "Tally_" or "Logic_" (case-insensitive).
+  // Also accepts "Tally " or "Logic " (with space) and "Tally-" / "Logic-".
+  const fn = filename.trim().toLowerCase();
+  if (fn.startsWith('tally_') || fn.startsWith('tally ') || fn.startsWith('tally-')) return 'Tally';
+  if (fn.startsWith('logic_') || fn.startsWith('logic ') || fn.startsWith('logic-')) return 'Logic';
+  return 'Unknown';
+}
+
+// ============================================================
+// PARSERS
+// ============================================================
+function parseTally(rows, accountTag) {
+  // Find the header row dynamically. Tally header has 'Date' in col 0, 'Particulars' somewhere.
+  // Source file usually has metadata in rows 1-6 and header at row 7, but xlsx.js may strip
+  // leading blank rows so we don't rely on fixed indices.
+  // Cols (assumed standard Tally format): 0=Date, 1=Dr/Cr, 2=Particulars, 3=VchType, 4=VchNo, 5=Debit, 6=Credit
+  let headerRowIdx = -1;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const r = rows[i] || [];
+    const c0 = r[0] ? String(r[0]).trim().toLowerCase() : '';
+    const c2 = r[2] ? String(r[2]).trim().toLowerCase() : '';
+    if (c0 === 'date' && c2 === 'particulars') {
+      headerRowIdx = i;
+      break;
+    }
+  }
+  if (headerRowIdx < 0) {
+    // Fallback: assume row index 6 (Excel row 7) which was original layout
+    headerRowIdx = 6;
+  }
+  const dataStart = headerRowIdx + 1;
+
+  const txns = [];
+  let openingBalance = null, openingDrCr = null;
+  let closingBalance = null, closingDrCr = null;
+
+  for (let i = dataStart; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const dateV = r[0], drCr = r[1], particulars = r[2], vchType = r[3], vchNo = r[4];
+    const debit = toNum(r[5]), credit = toNum(r[6]);
+
+    // Skip empty
+    const allEmpty = !dateV && !particulars && !drCr && debit === 0 && credit === 0;
+    if (allEmpty) continue;
+
+    // Opening
+    if (particulars && String(particulars).includes('Opening Balance')) {
+      openingBalance = debit || credit;
+      openingDrCr = drCr ? String(drCr).trim() : 'Dr';
+      continue;
+    }
+    // Closing
+    if (particulars && String(particulars).includes('Closing Balance')) {
+      closingBalance = debit || credit;
+      closingDrCr = drCr ? String(drCr).trim() : 'Dr';
+      continue;
+    }
+    // Total rows have a number in date col, no particulars
+    if (dateV && !particulars && !drCr) {
+      const n = toNum(dateV);
+      if (n > 0) continue;
+    }
+
+    const d = parseDateAny(dateV);
+    if (!d) continue;
+
+    txns.push({
+      source: 'Tally',
+      account: accountTag,
+      date: d,
+      dateStr: d.toISOString().slice(0, 10),
+      drCr: drCr ? String(drCr).trim() : '',
+      particulars: particulars ? String(particulars).trim() : '',
+      vchType: vchType ? String(vchType).trim() : '',
+      vchNo: vchNo ? String(vchNo).trim() : '',
+      debit, credit,
+      amount: debit > 0 ? debit : credit,
+      direction: debit > 0 ? 'Dr' : 'Cr',
+    });
+  }
+
+  return { txns, openingBalance, openingDrCr, closingBalance, closingDrCr };
+}
+
+function parseLogic(rows) {
+  // Find the header row dynamically by content (looking for SNO. + ACCOUNT NAME).
+  // Header content: 'SNO.', 'ACCOUNT NAME', 'DOC DATE'/'DOC NO.', 'DOC NO.'/'DOC DATE',
+  //                 'NARRATION', 'DEBIT', 'CREDIT', 'RUNNING BALANCE'
+  // Two layouts: GLOBAL has DOC DATE in col 2, DOC NO in col 3.
+  //              Single-account has DOC NO in col 2, DOC DATE in col 3.
+  let headerRowIdx = -1;
+  for (let i = 0; i < Math.min(rows.length, 10); i++) {
+    const r = rows[i] || [];
+    const c0 = r[0] ? String(r[0]).trim().toUpperCase() : '';
+    const c1 = r[1] ? String(r[1]).trim().toUpperCase() : '';
+    if (c0 === 'SNO.' || c0 === 'SNO') {
+      if (c1.includes('ACCOUNT NAME') || c1 === 'ACCOUNT NAME') {
+        headerRowIdx = i;
+        break;
+      }
+    }
+  }
+  if (headerRowIdx < 0) {
+    // Fallback: assume row 2 (Excel row 3)
+    headerRowIdx = 2;
+  }
+  const dataStart = headerRowIdx + 1;
+  const header = (rows[headerRowIdx] || []).map(x => x ? String(x).trim().toUpperCase() : '');
+
+  // Resolve column indices from the actual header
+  const findCol = (...names) => {
+    for (const name of names) {
+      const idx = header.indexOf(name);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+  let colDocNo = findCol('DOC NO.', 'DOC NO');
+  let colDocDate = findCol('DOC DATE');
+  let colNarration = findCol('NARRATION');
+  let colDebit = findCol('DEBIT');
+  let colCredit = findCol('CREDIT');
+  let colRunning = findCol('RUNNING BALANCE', 'RUNNING BAL');
+  // Defaults if header not found at all
+  if (colDocNo < 0) colDocNo = 2;
+  if (colDocDate < 0) colDocDate = 3;
+  if (colNarration < 0) colNarration = 4;
+  if (colDebit < 0) colDebit = 5;
+  if (colCredit < 0) colCredit = 6;
+  if (colRunning < 0) colRunning = 7;
+
+  const accounts = {};  // accountName -> { txns, openingBalance, closingBalance }
+  let currentAccount = null;
+
+  for (let i = dataStart; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const sno = r[0], account = r[1];
+    const docNo = r[colDocNo], docDate = r[colDocDate];
+    const narration = r[colNarration];
+    const debit = toNum(r[colDebit]), credit = toNum(r[colCredit]);
+    const running = r[colRunning];
+
+    // ACCOUNT Wise Totals
+    if (account && String(account).includes('ACCOUNT Wise Totals')) {
+      if (currentAccount && running) {
+        const parts = String(running).trim().split(/\s+/);
+        if (parts.length >= 2) {
+          const v = toNum(parts[0]);
+          if (parts[1].toUpperCase() === 'CR') accounts[currentAccount].closingBalance = -v;
+          else accounts[currentAccount].closingBalance = v;
+        } else {
+          // Could be "NIL"
+          accounts[currentAccount].closingBalance = 0;
+        }
+      }
+      continue;
+    }
+
+    // B/F (Brought Forward — opening balance)
+    const docNoStr = docNo ? String(docNo).trim().toUpperCase() : '';
+    const narrStr = narration ? String(narration) : '';
+    if (docNoStr === 'B/F' || narrStr.includes('Opening Balance')) {
+      const accName = String(account).trim();
+      if (!accounts[accName]) {
+        accounts[accName] = { txns: [], openingBalance: null, closingBalance: null };
+      }
+      accounts[accName].openingBalance = debit > 0 ? debit : (credit > 0 ? -credit : 0);
+      currentAccount = accName;
+      continue;
+    }
+
+    // Skip empty rows
+    if (!sno && !account && debit === 0 && credit === 0) continue;
+
+    const d = parseDateAny(docDate);
+    if (!d) continue;
+
+    const accName = account ? String(account).trim() : currentAccount;
+    if (accName && !accounts[accName]) {
+      accounts[accName] = { txns: [], openingBalance: null, closingBalance: null };
+      currentAccount = accName;
+    }
+
+    if (accName) {
+      accounts[accName].txns.push({
+        source: 'Logic',
+        accountName: accName,
+        date: d,
+        dateStr: d.toISOString().slice(0, 10),
+        docNo: docNo ? String(docNo).trim() : '',
+        narration: narrStr.trim(),
+        debit, credit,
+        amount: debit > 0 ? debit : credit,
+        direction: debit > 0 ? 'Dr' : 'Cr',
+      });
+    }
+  }
+
+  // Fallback for single-account files where ACCOUNT Wise Totals row may be missing/different
+  for (const [k, v] of Object.entries(accounts)) {
+    if (v.closingBalance === null) {
+      // Try last running balance
+      for (let i = rows.length - 1; i >= dataStart; i--) {
+        const r = rows[i] || [];
+        const running = r[colRunning];
+        if (running && String(running).toUpperCase().includes('DR')) {
+          const parts = String(running).trim().split(/\s+/);
+          v.closingBalance = toNum(parts[0]);
+          break;
+        }
+        if (running && String(running).toUpperCase().includes('CR')) {
+          const parts = String(running).trim().split(/\s+/);
+          v.closingBalance = -toNum(parts[0]);
+          break;
+        }
+      }
+    }
+  }
+
+  return accounts;
+}
+
+// ============================================================
+// REFERENCE NORMALIZATION & BRIDGE EXTRACTION
+// ============================================================
+function normalizeRef(ref) {
+  if (!ref) return '';
+  let r = String(ref).trim().toUpperCase();
+  // Built-in Logic prefixes + any user-added ones from settings
+  const builtIn = [
+    'JNCL-', 'JSBH-', 'JSCL-', 'JSWC-', 'JRRB-', 'JRR-',
+    'JBH-', 'JWC-', 'JS-', 'JN-'
+  ];
+  const custom = parseKeywords(TOLERANCES.customLogicPrefixes);
+  // Sort longest first for greedy match
+  const prefixes = [...builtIn, ...custom].sort((a, b) => b.length - a.length);
+  for (const p of prefixes) {
+    if (r.startsWith(p)) {
+      r = p.slice(1) + r.slice(p.length);
+      break;
+    }
+  }
+  // Strip Tally location suffixes: R-1-NABRANGPUR or R-6(NABRANGPUR) → R-1, R-6
+  const m = r.match(/^([A-Z]+-?\d+)[-(]/);
+  if (m) return m[1].replace(/-$/, '-' + r.match(/^[A-Z]+-?(\d+)/)[1]).replace(/^([A-Z]+)(\d+)$/, '$1-$2');
+  return r;
+}
+
+function extractBillFromNarration(narr) {
+  if (!narr) return '';
+  let m = String(narr).match(/BILL\s*NO\.?\s*:?\s*([A-Z0-9\-]+)/i);
+  if (m) return m[1].toUpperCase();
+  m = String(narr).match(/C\/?N\s*NO\.?\s*:?\s*([A-Z0-9\-]+)/i);
+  if (m) return m[1].toUpperCase();
+  return '';
+}
+
+// ============================================================
+// MATCHING ENGINE
+// ============================================================
+// Default settings; per-session settings override these
+function defaultSettings() {
+  return {
+    amountStrict: 2,           // ±₹ for ref-based matches
+    amountLoose: 1,            // ±₹ for amount+date matches
+    amountScheme: 500,         // ±₹ for scheme/discount matches
+    daysSameAccount: 7,        // ±d for same-account matches
+    daysCrossAccount: 3,       // ±d for cross-account matches
+    daysScheme: 60,            // ±d for scheme matches
+    customLogicPrefixes: '',   // newline-separated prefixes to strip (e.g., "JNCL-\nJSBH-")
+    schemeKeywordsTally: 'CLAIM, CALIM, PAYBLE, PAYABLE, KEWAL KIRAN, KKCL',
+    schemeKeywordsLogic: 'DISCOUNT SHARING, QPS, EOSS, REIMBURSEMENT, DISCOUNT CN, DISCOUNT',
+    schemeLogicPrefixes: 'JC, JCLV',
+  };
+}
+
+let TOLERANCES = defaultSettings();
+
+function parseKeywords(s) {
+  if (!s) return [];
+  return String(s).split(/[\n,]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+}
+
+function isSchemeTally(t) {
+  const p = (t.particulars || '').toUpperCase();
+  if ((t.vchType || '').toUpperCase() !== 'JOURNAL') return false;
+  const kws = parseKeywords(TOLERANCES.schemeKeywordsTally);
+  return kws.some(k => p.includes(k));
+}
+function isSchemeLogic(l) {
+  const r = (l.docNo || '').toUpperCase();
+  const n = (l.narration || '').toUpperCase();
+  const prefixes = parseKeywords(TOLERANCES.schemeLogicPrefixes);
+  if (prefixes.some(p => r.startsWith(p))) return true;
+  const kws = parseKeywords(TOLERANCES.schemeKeywordsLogic);
+  return kws.some(k => n.includes(k));
+}
+
+function matchPass(tally, logic, predicate, passName) {
+  const matches = [];
+  for (const t of tally) {
+    if (t.matched) continue;
+    for (const l of logic) {
+      if (l.matched) continue;
+      const result = predicate(t, l);
+      if (result.ok) {
+        t.matched = l.matched = true;
+        t.matchId = l.id; l.matchId = t.id;
+        t.matchPass = l.matchPass = passName;
+        t.matchNotes = l.matchNotes = result.note || '';
+        matches.push([t, l]);
+        break;
+      }
+    }
+  }
+  return matches;
+}
+
+function runReconciliation(allTxns) {
+  const tally = allTxns.filter(t => t.source === 'Tally');
+  const logic = allTxns.filter(t => t.source === 'Logic');
+
+  // Compute bill_ref per txn
+  for (const t of tally) {
+    t.billRef = normalizeRef(t.vchNo);
+  }
+  for (const l of logic) {
+    const fromNarr = extractBillFromNarration(l.narration);
+    l.billRef = fromNarr || normalizeRef(l.docNo);
+  }
+
+  // Pass 1: same account, exact bill ref + amount
+  const p1 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account) return { ok: false };
+    if (!t.billRef || !l.billRef) return { ok: false };
+    if (t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountStrict) return { ok: false };
+    return { ok: true, note: 'Bill ref match' };
+  }, 'P1');
+
+  // Pass 2: same account, amt + date ±7d
+  const p2 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysSameAccount) return { ok: false };
+    return { ok: true, note: `Amt+date (±${days}d)` };
+  }, 'P2');
+
+  // Pass 3: scheme match same account
+  const p3 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account) return { ok: false };
+    if (!isSchemeTally(t) || !isSchemeLogic(l)) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountScheme) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysScheme) return { ok: false };
+    const note = (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose)
+      ? `Scheme (${days}d, ₹${(t.amount - l.amount).toFixed(0)} mismatch)`
+      : `Scheme (±${days}d)`;
+    return { ok: true, note };
+  }, 'P3');
+
+  // Pass 4: cross-account, exact bill ref
+  const p4 = matchPass(tally, logic, (t, l) => {
+    if (t.account === l.account) return { ok: false };
+    if (!t.billRef || !l.billRef) return { ok: false };
+    if (t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountStrict) return { ok: false };
+    return { ok: true, note: `Cross-ledger T→${t.account}, L→${l.account}` };
+  }, 'P4');
+
+  // Pass 5: cross-account, amt+date ±3d
+  const p5 = matchPass(tally, logic, (t, l) => {
+    if (t.account === l.account) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysCrossAccount) return { ok: false };
+    return { ok: true, note: `Cross-ledger T→${t.account}, L→${l.account} (±${days}d)` };
+  }, 'P5');
+
+  // Pass 6: same account+ref, amount differs (within scheme tolerance to catch all reasonable cases)
+  const p6 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account) return { ok: false };
+    if (!t.billRef || !l.billRef) return { ok: false };
+    if (t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    return { ok: true, note: `Amount mismatch ₹${(t.amount - l.amount).toFixed(0)}` };
+  }, 'P6');
+
+  return {
+    passes: { P1: p1.length, P2: p2.length, P3: p3.length, P4: p4.length, P5: p5.length, P6: p6.length },
+    matched: tally.filter(t => t.matched).length,
+    totalTally: tally.length,
+    totalLogic: logic.length,
+    unmatchedTally: tally.filter(t => !t.matched),
+    unmatchedLogic: logic.filter(l => !l.matched),
+  };
+}
+
+// ============================================================
+// FILE HANDLING
+// ============================================================
+async function handleFiles(fileList) {
+  for (const file of fileList) {
+    try {
+      const source = detectSource(file.name);
+      if (source === 'Unknown') {
+        toast(`Skipped "${file.name}" — filename must start with "Tally_" or "Logic_"`, 4500);
+        continue;
+      }
+      const { rows } = await readFile(file);
+      const fileEntry = {
+        id: uid(),
+        name: file.name,
+        source,
+        accountTag: '',
+        rows,
+        accounts: {},  // populated after parsing
+      };
+
+      if (source === 'Tally') {
+        // Auto-suggest account tag from voucher prefix
+        const tag = guessAccountTagTally(rows, file.name);
+        fileEntry.accountTag = tag;
+        const parsed = parseTally(rows, tag);
+        fileEntry.accounts[tag] = {
+          tag,
+          txns: parsed.txns,
+          openingBalance: parsed.openingBalance,
+          openingDrCr: parsed.openingDrCr,
+          closingBalance: parsed.closingBalance,
+          closingDrCr: parsed.closingDrCr,
+        };
+      } else if (source === 'Logic') {
+        // Parse all accounts; user can map each to a tag
+        const accs = parseLogic(rows);
+        const accNames = Object.keys(accs);
+        fileEntry.accounts = {};
+        for (const accName of accNames) {
+          const tag = guessAccountTagLogic(accName, accs[accName].txns);
+          fileEntry.accounts[accName] = {
+            accountName: accName,
+            tag,
+            txns: accs[accName].txns,
+            openingBalance: accs[accName].openingBalance,
+            closingBalance: accs[accName].closingBalance,
+          };
+        }
+      }
+
+      state.files.push(fileEntry);
+    } catch (e) {
+      console.error(e);
+      toast(`Failed to read ${file.name}: ${e.message}`);
+    }
+  }
+  renderFileList();
+  renderInventory();
+}
+
+function guessAccountTagTally(rows, filename) {
+  // Look for first sales voucher prefix in column 4 (Vch No.)
+  for (let i = 7; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const vchNo = r[4] ? String(r[4]).trim().toUpperCase() : '';
+    const vchType = r[3] ? String(r[3]).trim().toUpperCase() : '';
+    if (vchType === 'SALES' && vchNo) {
+      const m = vchNo.match(/^([A-Z]+)/);
+      if (m) {
+        const prefix = m[1];
+        // Strip leading SR/DN
+        let base = prefix;
+        for (const p of ['SR', 'DN']) {
+          if (base.startsWith(p) && base.length > p.length) base = base.slice(p.length);
+        }
+        const tagMap = { 'BH': 'BH', 'RRB': 'RR', 'GLVS': 'LEVIS', 'WC': 'WC', 'NCL': 'MEGHA', 'KGMF': 'KKCL', 'KSPG': 'KKCL', 'KOTH': 'KKCL' };
+        if (tagMap[base]) return tagMap[base];
+        return base;
+      }
+    }
+  }
+  // Fallback: try filename
+  const fn = filename.toUpperCase();
+  for (const [tag, kw] of [['BH', '_BH_'], ['RR', '_RR_'], ['LEVIS', 'LEVIS'], ['WC', '_WC_'], ['MEGHA', 'MEGHA'], ['NABRANGPUR', 'NABRANGPUR'], ['JEYPORE', 'JEYPORE']]) {
+    if (fn.includes(kw)) return tag;
+  }
+  return '?';
+}
+
+function guessAccountTagLogic(accountName, txns) {
+  const an = accountName.toUpperCase();
+  // Use regex to match brand/location markers regardless of spacing
+  // Patterns: (BH), -BH-, BH-BARIPADA, etc.
+  const patterns = [
+    [/\(?\bBH\b\)?/, 'BH'],
+    [/\(?\bRR\b\)?/, 'RR'],
+    [/\(?\bLEVIS\b\)?/, 'LEVIS'],
+    [/\(?\bWC\b\)?/, 'WC'],
+    [/\bMEGHA\b/, 'MEGHA'],
+    [/\bNCL\b/, 'MEGHA'],
+    [/\bNABRANGPUR\b/, 'NABRANGPUR'],
+    [/\bJEYPORE\b/, 'JEYPORE'],
+    [/\bMFK\b|\bKKCL\b/, 'KKCL'],
+  ];
+  for (const [re, tag] of patterns) {
+    if (re.test(an)) return tag;
+  }
+  // Look at first sales bill in this account's txns
+  for (const t of txns) {
+    const ref = (t.docNo || '').toUpperCase();
+    const m = ref.match(/^([A-Z]+)/);
+    if (m) {
+      const tagMap = { 'BH': 'BH', 'RRB': 'RR', 'JRRB': 'RR', 'GLVS': 'LEVIS', 'WC': 'WC', 'NCL': 'MEGHA', 'KGMF': 'KKCL', 'KSPG': 'KKCL', 'KOTH': 'KKCL', 'JSBH': 'BH', 'JNCL': 'MEGHA', 'JCBH': 'BH' };
+      if (tagMap[m[1]]) return tagMap[m[1]];
+    }
+  }
+  return '?';
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+function renderFileList() {
+  const ul = $('file-list');
+  ul.innerHTML = '';
+  if (state.files.length === 0) return;
+  for (const f of state.files) {
+    const li = document.createElement('li');
+    li.innerHTML = `
+      <span class="filename">${f.name}</span>
+      <span class="source-tag ${f.source.toLowerCase()}">${f.source}</span>
+      <button class="remove" data-id="${f.id}" title="Remove">×</button>
+    `;
+    ul.appendChild(li);
+    li.querySelector('.remove').addEventListener('click', () => {
+      state.files = state.files.filter(x => x.id !== f.id);
+      renderFileList();
+      renderInventory();
+    });
+  }
+}
+
+function renderInventory() {
+  const card = $('inventory-card');
+  const content = $('inventory-content');
+  if (state.files.length === 0) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = 'block';
+
+  // Build per-account inventory rows. User can override accountTag.
+  const accountRows = [];
+  for (const f of state.files) {
+    if (f.source === 'Tally') {
+      const acc = f.accounts[f.accountTag] || Object.values(f.accounts)[0];
+      if (acc) {
+        accountRows.push({
+          fileId: f.id,
+          accountKey: f.accountTag || 'default',
+          source: 'Tally',
+          fileName: f.name,
+          accountName: '',
+          tag: acc.tag,
+          txnCount: acc.txns.length,
+          opening: signedClosing(acc, 'opening'),
+          closing: signedClosing(acc, 'closing'),
+        });
+      }
+    } else if (f.source === 'Logic') {
+      for (const [accName, acc] of Object.entries(f.accounts)) {
+        accountRows.push({
+          fileId: f.id,
+          accountKey: accName,
+          source: 'Logic',
+          fileName: f.name,
+          accountName: accName,
+          tag: acc.tag,
+          txnCount: acc.txns.length,
+          opening: acc.openingBalance,
+          closing: acc.closingBalance,
+        });
+      }
+    }
+  }
+
+  // Render table
+  let html = `
+    <p class="dim" style="font-size: 12px; color: var(--muted); margin: 0 0 12px 0;">
+      Each row below is one account. <strong>Tag</strong> identifies the brand/segment used for matching across systems — same tag must be used on Tally and Logic sides for the same brand. Edit if auto-detection is wrong.
+    </p>
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th>File</th>
+          <th>Account in Logic / Ledger in Tally</th>
+          <th>Tag</th>
+          <th class="num">Txns</th>
+          <th class="num">Opening</th>
+          <th class="num">Closing</th>
+        </tr>
+      </thead>
+      <tbody>
+  `;
+  for (const r of accountRows) {
+    const tagDisplay = (!r.tag || r.tag === '?') ? '?' : r.tag;
+    const tagInputClass = (!r.tag || r.tag === '?') ? 'tag-input untagged' : 'tag-input';
+    const tagPlaceholder = (!r.tag || r.tag === '?') ? 'Type tag here…' : '';
+    html += `
+      <tr>
+        <td><span class="source-tag ${r.source.toLowerCase()}">${r.source}</span></td>
+        <td class="dim" style="font-size: 11px; max-width: 200px; word-break: break-all;">${r.fileName}</td>
+        <td style="max-width: 280px;">${r.source === 'Logic' ? `<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px;">${r.accountName}</span>` : '<span class="dim">(single ledger)</span>'}</td>
+        <td>
+          <input type="text" data-file-id="${r.fileId}" data-account-key="${r.accountKey}" data-source="${r.source}" value="${tagDisplay === '?' ? '' : tagDisplay}" placeholder="${tagPlaceholder}" class="${tagInputClass}" style="width: 110px; padding: 4px 8px;">
+        </td>
+        <td class="num">${r.txnCount}</td>
+        <td class="num">${fmtINR(r.opening)}</td>
+        <td class="num">${fmtINR(r.closing)}</td>
+      </tr>
+    `;
+  }
+  html += '</tbody></table>';
+  content.innerHTML = html;
+
+  // Wire up tag-input changes
+  content.querySelectorAll('.tag-input').forEach(input => {
+    input.addEventListener('change', (e) => {
+      const fileId = e.target.dataset.fileId;
+      const accountKey = e.target.dataset.accountKey;
+      const source = e.target.dataset.source;
+      const newTag = e.target.value.trim().toUpperCase();
+      const f = state.files.find(x => x.id === fileId);
+      if (!f) return;
+      if (source === 'Tally') {
+        // Re-key the accounts dict
+        const oldKey = f.accountTag;
+        const acc = f.accounts[oldKey];
+        if (acc) {
+          delete f.accounts[oldKey];
+          acc.tag = newTag;
+          // Also update each txn
+          acc.txns.forEach(t => t.account = newTag);
+          f.accounts[newTag] = acc;
+          f.accountTag = newTag;
+        }
+      } else {
+        const acc = f.accounts[accountKey];
+        if (acc) {
+          acc.tag = newTag;
+          acc.txns.forEach(t => t.account = newTag);
+        }
+      }
+    });
+  });
+}
+
+function signedClosing(acc, which = 'closing') {
+  const bal = which === 'opening' ? acc.openingBalance : acc.closingBalance;
+  if (bal === null || bal === undefined) return null;
+  const drCr = which === 'opening' ? acc.openingDrCr : acc.closingDrCr;
+  // Tally: "Dr" prefix on closing means actual balance is Dr (positive)
+  // "Cr" prefix on closing means actual balance is Cr (negative)
+  if (drCr === 'Cr') return -Math.abs(bal);
+  return bal;
+}
+
+// ============================================================
+// RECONCILIATION RUN
+// ============================================================
+function runFullReconciliation() {
+  // Sync settings into the active TOLERANCES used by the matching engine
+  TOLERANCES = state.settings || defaultSettings();
+
+  // Collect all txns across all files, with account tag set
+  const allTxns = [];
+  let id = 0;
+  for (const f of state.files) {
+    if (f.source === 'Tally') {
+      const acc = f.accounts[f.accountTag] || Object.values(f.accounts)[0];
+      if (!acc) continue;
+      for (const t of acc.txns) {
+        t.id = `T${String(++id).padStart(4, '0')}`;
+        t.matched = false;
+        t.matchId = null; t.matchPass = null; t.matchNotes = '';
+        t.account = acc.tag;
+        allTxns.push(t);
+      }
+    } else if (f.source === 'Logic') {
+      for (const acc of Object.values(f.accounts)) {
+        for (const t of acc.txns) {
+          t.id = `L${String(++id).padStart(4, '0')}`;
+          t.matched = false;
+          t.matchId = null; t.matchPass = null; t.matchNotes = '';
+          t.account = acc.tag;
+          allTxns.push(t);
+        }
+      }
+    }
+  }
+
+  if (allTxns.length === 0) {
+    toast('No transactions to reconcile. Add some files first.');
+    return;
+  }
+
+  const tally = allTxns.filter(t => t.source === 'Tally');
+  const logic = allTxns.filter(t => t.source === 'Logic');
+
+  // Compute bill_ref
+  for (const t of tally) t.billRef = normalizeRef(t.vchNo);
+  for (const l of logic) {
+    const fromNarr = extractBillFromNarration(l.narration);
+    l.billRef = fromNarr || normalizeRef(l.docNo);
+  }
+
+  // Run passes
+  const p1 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account || !t.billRef || !l.billRef || t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction || Math.abs(t.amount - l.amount) > TOLERANCES.amountStrict) return { ok: false };
+    return { ok: true, note: 'Bill ref match' };
+  }, 'P1');
+
+  const p2 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account || t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysSameAccount) return { ok: false };
+    return { ok: true, note: `Amt+date (±${days}d)` };
+  }, 'P2');
+
+  const p3 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account) return { ok: false };
+    if (!isSchemeTally(t) || !isSchemeLogic(l)) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountScheme) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysScheme) return { ok: false };
+    const note = (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose)
+      ? `Scheme (${days}d, ₹${(t.amount - l.amount).toFixed(0)} mismatch)`
+      : `Scheme (±${days}d)`;
+    return { ok: true, note };
+  }, 'P3');
+
+  const p4 = matchPass(tally, logic, (t, l) => {
+    if (t.account === l.account || !t.billRef || !l.billRef || t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction || Math.abs(t.amount - l.amount) > TOLERANCES.amountStrict) return { ok: false };
+    return { ok: true, note: `Cross-ledger T→${t.account}, L→${l.account}` };
+  }, 'P4');
+
+  const p5 = matchPass(tally, logic, (t, l) => {
+    if (t.account === l.account || t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysCrossAccount) return { ok: false };
+    return { ok: true, note: `Cross-ledger T→${t.account}, L→${l.account} (±${days}d)` };
+  }, 'P5');
+
+  const p6 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account || !t.billRef || !l.billRef || t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    return { ok: true, note: `Amount mismatch ₹${(t.amount - l.amount).toFixed(0)}` };
+  }, 'P6');
+
+  // Account-level closing balances
+  const accountBalances = {};
+  for (const f of state.files) {
+    if (f.source === 'Tally') {
+      const acc = f.accounts[f.accountTag] || Object.values(f.accounts)[0];
+      if (acc) {
+        const tag = acc.tag;
+        if (!accountBalances[tag]) accountBalances[tag] = { tally: 0, logic: 0 };
+        accountBalances[tag].tally += signedClosing(acc, 'closing') || 0;
+      }
+    } else if (f.source === 'Logic') {
+      for (const acc of Object.values(f.accounts)) {
+        const tag = acc.tag;
+        if (!accountBalances[tag]) accountBalances[tag] = { tally: 0, logic: 0 };
+        accountBalances[tag].logic += acc.closingBalance || 0;
+      }
+    }
+  }
+
+  state.result = {
+    retailer: state.retailer,
+    periodFrom: state.periodFrom,
+    periodTo: state.periodTo,
+    tally, logic, allTxns,
+    passes: { P1: p1.length, P2: p2.length, P3: p3.length, P4: p4.length, P5: p5.length, P6: p6.length },
+    matched: tally.filter(t => t.matched).length,
+    matchedLogic: logic.filter(l => l.matched).length,
+    accountBalances,
+    runAt: new Date().toISOString(),
+  };
+
+  // Apply any saved manual overrides on top of the fresh auto-match
+  applyManualOverrides();
+  // Auto-save the session
+  saveCurrentSession();
+  showResults();
+}
+
+// ============================================================
+// RECTIFICATION ENTRY BUILDER
+// ============================================================
+// After matching is done, derive rectification entries for items that need attention:
+// - Cross-ledger matches (P4, P5): suggest JV in Tally OR Logic to align
+// - Amount mismatch matches (P6, scheme P3 with notes): suggest top-up
+// - In Tally only (unmatched Tally): suggest booking in Logic OR reversing in Tally
+// - In Logic only (unmatched Logic): suggest booking in Tally OR reversing in Logic
+function buildRectifications() {
+  if (!state.result) return [];
+  const r = state.result;
+  const rectifications = [];
+  let no = 1;
+
+  const logicById = {};
+  for (const l of r.logic) logicById[l.id] = l;
+
+  const isExcluded = (item) => !!item.excluded;
+
+  // 1) Cross-ledger matches (P4, P5)
+  for (const t of r.tally) {
+    if (!t.matched || isExcluded(t)) continue;
+    if (!['P4', 'P5'].includes(t.matchPass)) continue;
+    const l = logicById[t.matchId];
+    if (!l || isExcluded(l)) continue;
+    rectifications.push({
+      no: no++,
+      kind: 'cross-ledger',
+      desc: `${t.vchType || 'Entry'} of ${fmtINR(t.amount)} dated ${fmtDate(t.date)} booked to wrong account-ledger`,
+      date: t.dateStr,
+      amount: t.amount,
+      tallyRecord: `${t.vchType || ''} ${t.vchNo || ''}, ${t.direction} ${fmtINR(t.amount)} to ${t.account} ledger${t.particulars ? `, "${t.particulars}"` : ''}`,
+      logicRecord: `${l.docNo || ''}, ${l.direction} ${fmtINR(l.amount)} to ${l.account} ledger${l.narration ? `, "${l.narration.slice(0, 80)}"` : ''}`,
+      optionA: {
+        label: `Option A: If Logic is correct (entry belongs to ${l.account})`,
+        system: 'Tally',
+        entries: `Pass JV in Tally:\nDr  Account ${t.account}  ${fmtINR(t.amount)}\nCr  Account ${l.account}  ${fmtINR(t.amount)}\n(Being entry of ${fmtDate(t.date)} transferred from ${t.account} to ${l.account} ledger)`,
+      },
+      optionB: {
+        label: `Option B: If Tally is correct (entry belongs to ${t.account})`,
+        system: 'Logic',
+        entries: `Reverse the entry from ${l.account} ledger and re-post to ${t.account} ledger\n(Or pass JV: Dr ${l.account} ${fmtINR(t.amount)} / Cr ${t.account} ${fmtINR(t.amount)})`,
+      },
+    });
+  }
+
+  // 2) Amount mismatches (P6) — same account, same ref, different amount
+  for (const t of r.tally) {
+    if (!t.matched || t.matchPass !== 'P6' || isExcluded(t)) continue;
+    const l = logicById[t.matchId];
+    if (!l || isExcluded(l)) continue;
+    const diff = t.amount - l.amount;
+    rectifications.push({
+      no: no++,
+      kind: 'amount-mismatch',
+      desc: `${t.vchType || 'Entry'} ${t.vchNo || t.billRef} — amount differs by ${fmtINR(Math.abs(diff))}`,
+      date: t.dateStr,
+      amount: Math.abs(diff),
+      tallyRecord: `${t.vchType || ''} ${t.vchNo || ''}, ${t.direction} ${fmtINR(t.amount)} to ${t.account}${t.particulars ? `, "${t.particulars}"` : ''}`,
+      logicRecord: `${l.docNo || ''}, ${l.direction} ${fmtINR(l.amount)} to ${l.account}${l.narration ? `, "${l.narration.slice(0, 80)}"` : ''}`,
+      optionA: {
+        label: `Option A: If Logic amount is correct (${fmtINR(l.amount)})`,
+        system: 'Tally',
+        entries: diff > 0
+          ? `Reduce Tally entry by ${fmtINR(Math.abs(diff))}:\nDr  ${t.account}  ${fmtINR(Math.abs(diff))}\nCr  Counter A/c (per particulars)  ${fmtINR(Math.abs(diff))}`
+          : `Increase Tally entry by ${fmtINR(Math.abs(diff))}:\nDr  Counter A/c (per particulars)  ${fmtINR(Math.abs(diff))}\nCr  ${t.account}  ${fmtINR(Math.abs(diff))}`,
+      },
+      optionB: {
+        label: `Option B: If Tally amount is correct (${fmtINR(t.amount)})`,
+        system: 'Logic',
+        entries: `Adjust Logic entry by ${fmtINR(Math.abs(diff))} so it matches Tally's ${fmtINR(t.amount)}`,
+      },
+    });
+  }
+
+  // 3) Scheme matches with note containing "mismatch"
+  for (const t of r.tally) {
+    if (!t.matched || t.matchPass !== 'P3' || isExcluded(t)) continue;
+    if (!t.matchNotes || !t.matchNotes.toLowerCase().includes('mismatch')) continue;
+    const l = logicById[t.matchId];
+    if (!l || isExcluded(l)) continue;
+    const diff = t.amount - l.amount;
+    rectifications.push({
+      no: no++,
+      kind: 'scheme-mismatch',
+      desc: `Scheme/discount entry — amount mismatch ${fmtINR(Math.abs(diff))}`,
+      date: t.dateStr,
+      amount: Math.abs(diff),
+      tallyRecord: `${t.vchType || ''} ${t.vchNo || ''}, ${t.direction} ${fmtINR(t.amount)} to ${t.account}${t.particulars ? `, "${t.particulars}"` : ''}`,
+      logicRecord: `${l.docNo || ''}, ${l.direction} ${fmtINR(l.amount)} to ${l.account}${l.narration ? `, "${l.narration.slice(0, 80)}"` : ''}`,
+      optionA: {
+        label: `Option A: If Logic is correct (${fmtINR(l.amount)})`,
+        system: 'Tally',
+        entries: `Pass top-up entry in Tally for ${fmtINR(Math.abs(diff))} to align with Logic's scheme amount`,
+      },
+      optionB: {
+        label: `Option B: If Tally is correct (${fmtINR(t.amount)})`,
+        system: 'Logic',
+        entries: `Adjust scheme entry in Logic by ${fmtINR(Math.abs(diff))}`,
+      },
+    });
+  }
+
+  // 4) In Tally only — no match in Logic
+  for (const t of r.tally) {
+    if (t.matched || isExcluded(t)) continue;
+    rectifications.push({
+      no: no++,
+      kind: 'tally-only',
+      desc: `${t.vchType || 'Entry'} of ${fmtINR(t.amount)} dated ${fmtDate(t.date)} in Tally only — no match in Logic`,
+      date: t.dateStr,
+      amount: t.amount,
+      tallyRecord: `${t.vchType || ''} ${t.vchNo || ''}, ${t.direction} ${fmtINR(t.amount)} to ${t.account}${t.particulars ? `, "${t.particulars}"` : ''}`,
+      logicRecord: 'No corresponding entry in Logic',
+      optionA: {
+        label: `Option A: If Tally entry is genuine`,
+        system: 'Logic',
+        entries: `Book equivalent entry in Logic (${t.direction} ${fmtINR(t.amount)} to ${t.account} on ${fmtDate(t.date)})`,
+      },
+      optionB: {
+        label: `Option B: If Tally entry is in error`,
+        system: 'Tally',
+        entries: `Reverse ${t.vchType || 'entry'} ${t.vchNo || ''} in Tally`,
+      },
+    });
+  }
+
+  // 5) In Logic only — no match in Tally
+  for (const l of r.logic) {
+    if (l.matched || isExcluded(l)) continue;
+    rectifications.push({
+      no: no++,
+      kind: 'logic-only',
+      desc: `Entry of ${fmtINR(l.amount)} dated ${fmtDate(l.date)} in Logic only — no match in Tally`,
+      date: l.dateStr,
+      amount: l.amount,
+      tallyRecord: 'No corresponding entry in Tally',
+      logicRecord: `${l.docNo || ''}, ${l.direction} ${fmtINR(l.amount)} to ${l.account}${l.narration ? `, "${l.narration.slice(0, 80)}"` : ''}`,
+      optionA: {
+        label: `Option A: If Logic entry is genuine (recommended for adjustment journals)`,
+        system: 'Tally',
+        entries: `Pass equivalent entry in Tally (${l.direction} ${fmtINR(l.amount)} to ${l.account} on ${fmtDate(l.date)}). Refer to Logic narration for context.`,
+      },
+      optionB: {
+        label: `Option B: If Logic entry was incorrect`,
+        system: 'Logic',
+        entries: `Reverse the entry ${l.docNo || ''} in Logic`,
+      },
+    });
+  }
+
+  return rectifications;
+}
+
+// ============================================================
+// MANUAL OVERRIDES
+// ============================================================
+// Apply user manual decisions on top of the auto-matched result.
+// This is idempotent — calling it again restores the same state.
+function applyManualOverrides() {
+  if (!state.result) return;
+  const r = state.result;
+  const ov = state.manualOverrides || { pairs: [], excluded: [], unpaired: [] };
+  const tallyById = {}; for (const t of r.tally) tallyById[t.id] = t;
+  const logicById = {}; for (const l of r.logic) logicById[l.id] = l;
+
+  // First, undo any "unpaired" auto-matches the user broke
+  for (const u of (ov.unpaired || [])) {
+    const t = tallyById[u.tallyId];
+    const l = logicById[u.logicId];
+    if (t && t.matchPass && !t.matchPass.startsWith('M')) {
+      // Only break if the current pairing matches the unpair record
+      if (t.matchId === u.logicId) {
+        t.matched = false; t.matchId = null; t.matchPass = null; t.matchNotes = '';
+      }
+    }
+    if (l && l.matchPass && !l.matchPass.startsWith('M')) {
+      if (l.matchId === u.tallyId) {
+        l.matched = false; l.matchId = null; l.matchPass = null; l.matchNotes = '';
+      }
+    }
+  }
+  // Then apply manual pairs (always pairs use 'M' prefix to distinguish from auto)
+  for (const p of (ov.pairs || [])) {
+    const t = tallyById[p.tallyId];
+    const l = logicById[p.logicId];
+    if (!t || !l) continue;
+    // If either is currently matched to someone else, break that first
+    if (t.matched && t.matchId !== p.logicId) {
+      const otherL = logicById[t.matchId];
+      if (otherL) { otherL.matched = false; otherL.matchId = null; otherL.matchPass = null; otherL.matchNotes = ''; }
+    }
+    if (l.matched && l.matchId !== p.tallyId) {
+      const otherT = tallyById[l.matchId];
+      if (otherT) { otherT.matched = false; otherT.matchId = null; otherT.matchPass = null; otherT.matchNotes = ''; }
+    }
+    t.matched = true; t.matchId = l.id; t.matchPass = 'M'; t.matchNotes = p.note || 'Manual pair';
+    l.matched = true; l.matchId = t.id; l.matchPass = 'M'; l.matchNotes = p.note || 'Manual pair';
+  }
+  // Excluded items get a flag (we don't break their matches; just mark them so rectifications skip)
+  const excludedIds = new Set((ov.excluded || []).map(x => x.id));
+  for (const t of r.tally) t.excluded = excludedIds.has(t.id);
+  for (const l of r.logic) l.excluded = excludedIds.has(l.id);
+
+  // Recompute summary counts
+  r.matched = r.tally.filter(t => t.matched).length;
+  r.matchedLogic = r.logic.filter(l => l.matched).length;
+}
+
+function manualPair(tallyId, logicId, note) {
+  if (!state.manualOverrides) state.manualOverrides = { pairs: [], excluded: [], unpaired: [] };
+  // Remove any existing pair for either id
+  state.manualOverrides.pairs = state.manualOverrides.pairs.filter(p => p.tallyId !== tallyId && p.logicId !== logicId);
+  state.manualOverrides.pairs.push({ tallyId, logicId, note: note || '' });
+  applyManualOverrides();
+  saveCurrentSession();
+  renderResults();
+  toast('Paired manually');
+}
+
+function manualUnpair(tallyId, logicId) {
+  if (!state.manualOverrides) state.manualOverrides = { pairs: [], excluded: [], unpaired: [] };
+  // If this was a manual pair, remove it from pairs
+  state.manualOverrides.pairs = state.manualOverrides.pairs.filter(p => p.tallyId !== tallyId && p.logicId !== logicId);
+  // If it was an auto pair, record it in unpaired
+  const t = state.result.tally.find(x => x.id === tallyId);
+  const l = state.result.logic.find(x => x.id === logicId);
+  if (t && t.matchPass && t.matchPass !== 'M') {
+    state.manualOverrides.unpaired = (state.manualOverrides.unpaired || []).filter(u => u.tallyId !== tallyId || u.logicId !== logicId);
+    state.manualOverrides.unpaired.push({ tallyId, logicId });
+  }
+  // Clear the match
+  if (t) { t.matched = false; t.matchId = null; t.matchPass = null; t.matchNotes = ''; }
+  if (l) { l.matched = false; l.matchId = null; l.matchPass = null; l.matchNotes = ''; }
+  state.result.matched = state.result.tally.filter(x => x.matched).length;
+  state.result.matchedLogic = state.result.logic.filter(x => x.matched).length;
+  saveCurrentSession();
+  renderResults();
+  toast('Unpaired');
+}
+
+function manualExclude(id, source, reason) {
+  if (!state.manualOverrides) state.manualOverrides = { pairs: [], excluded: [], unpaired: [] };
+  state.manualOverrides.excluded = state.manualOverrides.excluded.filter(x => x.id !== id);
+  state.manualOverrides.excluded.push({ id, source, reason: reason || '' });
+  applyManualOverrides();
+  saveCurrentSession();
+  renderResults();
+  toast('Excluded from reconciliation');
+}
+
+function manualUnexclude(id) {
+  if (!state.manualOverrides) return;
+  state.manualOverrides.excluded = state.manualOverrides.excluded.filter(x => x.id !== id);
+  applyManualOverrides();
+  saveCurrentSession();
+  renderResults();
+  toast('Re-included');
+}
+
+function showResults() {
+  showView('results');
+}
+
+function showSetup() {
+  showView('setup');
+}
+
+function showHome() {
+  showView('home');
+}
+
+function showView(view) {
+  state.view = view;
+  $('view-home').classList.toggle('hidden', view !== 'home');
+  $('view-setup').classList.toggle('hidden', view !== 'setup');
+  $('view-results').classList.toggle('hidden', view !== 'results');
+  if (view === 'home') {
+    renderSessionList();
+    $('meta-info').textContent = '';
+  } else if (view === 'setup') {
+    $('meta-info').textContent = state.retailer ? `New: ${state.retailer}` : 'New reconciliation';
+  } else if (view === 'results') {
+    renderResults();
+  }
+  // Scroll to top
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderSessionList() {
+  const container = $('session-list-container');
+  const index = storageLoadIndex();
+  // Sort: most recent first
+  index.sort((a, b) => new Date(b.runAt) - new Date(a.runAt));
+  $('session-count').textContent = index.length === 0 ? '' : `(${index.length})`;
+
+  if (index.length === 0) {
+    container.innerHTML = `
+      <div class="empty">
+        <div class="icon">📋</div>
+        <p>No reconciliations yet.</p>
+        <p style="font-size: 13px;">Click <strong>+ New Reconciliation</strong> to start.</p>
+      </div>
+    `;
+    return;
+  }
+
+  let html = `
+    <div class="session-list-header">
+      <div>Retailer</div>
+      <div>Period</div>
+      <div>Match Rate</div>
+      <div>Net Difference</div>
+      <div>Last Run</div>
+      <div class="actions"></div>
+    </div>
+    <div class="session-list">
+  `;
+  for (const s of index) {
+    const matchClass = s.matchPctTally >= 95 ? 'ok' : (s.matchPctTally >= 85 ? 'warn' : 'gap');
+    const diffClass = Math.abs(s.netDiff) < 1000 ? 'ok' : 'gap';
+    const runDate = s.runAt ? new Date(s.runAt) : null;
+    const ago = runDate ? formatAgo(runDate) : '';
+    html += `
+      <div class="session-row" data-id="${s.id}">
+        <div>
+          <div class="name">${escapeHtml(s.retailer || '(unnamed)')}</div>
+          <div class="period">${s.txnCount} transactions</div>
+        </div>
+        <div class="stat-cell">
+          <strong>${fmtDate(s.periodFrom)}</strong>
+          to ${fmtDate(s.periodTo)}
+        </div>
+        <div class="stat-cell">
+          <strong class="value-${matchClass}" style="color: var(--${matchClass}); font-variant-numeric: tabular-nums;">${s.matchPctTally.toFixed(1)}%</strong>
+          ${s.txnCount} txns
+        </div>
+        <div class="stat-cell">
+          <strong style="color: var(--${diffClass});">${fmtINR(s.netDiff)}</strong>
+          on ${fmtINR(s.totalTally)}
+        </div>
+        <div class="stat-cell">
+          <strong>${ago}</strong>
+          ${runDate ? fmtDate(runDate.toISOString().slice(0, 10)) : ''}
+        </div>
+        <div class="actions">
+          <button class="rename" data-id="${s.id}" title="Rename">✎</button>
+          <button class="delete" data-id="${s.id}" title="Delete">🗑</button>
+        </div>
+      </div>
+    `;
+  }
+  html += '</div>';
+  container.innerHTML = html;
+
+  // Wire up clicks
+  container.querySelectorAll('.session-row').forEach(row => {
+    row.addEventListener('click', (e) => {
+      // Don't trigger if action button clicked
+      if (e.target.closest('.actions')) return;
+      const id = row.dataset.id;
+      loadSessionFromStorage(id);
+    });
+  });
+  container.querySelectorAll('.actions .rename').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      renameSession(btn.dataset.id);
+    });
+  });
+  container.querySelectorAll('.actions .delete').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      confirmDeleteSession(btn.dataset.id);
+    });
+  });
+}
+
+function escapeHtml(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function formatAgo(d) {
+  const now = new Date();
+  const diffMs = now - d;
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `${weeks}w ago`;
+  return d.toLocaleDateString();
+}
+
+function loadSessionFromStorage(id) {
+  const session = storageLoadSession(id);
+  if (!session) {
+    toast('Session not found');
+    return;
+  }
+  restoreSessionDates(session);
+  state.sessionId = session.id;
+  state.retailer = session.retailer;
+  state.periodFrom = session.periodFrom;
+  state.periodTo = session.periodTo;
+  state.result = session.result;
+  state.files = []; // Files aren't persisted; only the result
+  state.settings = session.settings ? { ...defaultSettings(), ...session.settings } : defaultSettings();
+  state.manualOverrides = session.manualOverrides || { pairs: [], excluded: [], unpaired: [] };
+  TOLERANCES = state.settings;
+  // Apply manual overrides on top of saved match results
+  applyManualOverrides();
+  showResults();
+  updateSaveIndicator(true);
+}
+
+function saveCurrentSession() {
+  const snapshot = buildSessionSnapshot();
+  if (!snapshot) {
+    toast('Nothing to save');
+    return false;
+  }
+  if (!state.sessionId) state.sessionId = snapshot.id;
+  const ok = storageSaveSession(snapshot);
+  if (ok) updateSaveIndicator(true);
+  return ok;
+}
+
+function updateSaveIndicator(saved) {
+  const el = $('save-indicator');
+  if (!el) return;
+  if (saved) {
+    el.textContent = `Saved ${formatAgo(new Date())}`;
+    el.classList.add('saved');
+  } else {
+    el.textContent = 'Unsaved changes';
+    el.classList.remove('saved');
+  }
+}
+
+// ============================================================
+// MODAL
+// ============================================================
+function showModal(title, message, options) {
+  // options: { confirmLabel, cancelLabel, danger, input, defaultValue, onConfirm }
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  let inputHtml = '';
+  if (options.input) {
+    inputHtml = `<div class="field"><input type="text" id="modal-input" value="${escapeHtml(options.defaultValue || '')}"></div>`;
+  }
+  modal.innerHTML = `
+    <h3>${escapeHtml(title)}</h3>
+    <p>${message}</p>
+    ${inputHtml}
+    <div class="modal-actions">
+      <button class="btn" id="modal-cancel">${options.cancelLabel || 'Cancel'}</button>
+      <button class="btn ${options.danger ? 'danger' : 'primary'}" id="modal-confirm">${options.confirmLabel || 'Confirm'}</button>
+    </div>
+  `;
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  $('modal-cancel').addEventListener('click', close);
+  backdrop.addEventListener('click', e => { if (e.target === backdrop) close(); });
+  $('modal-confirm').addEventListener('click', () => {
+    const inputVal = options.input ? $('modal-input').value : null;
+    close();
+    if (options.onConfirm) options.onConfirm(inputVal);
+  });
+  if (options.input) {
+    setTimeout(() => $('modal-input').focus(), 50);
+  }
+}
+
+function renameSession(id) {
+  const session = storageLoadSession(id);
+  if (!session) return;
+  showModal('Rename reconciliation', 'New name:', {
+    input: true,
+    defaultValue: session.retailer,
+    confirmLabel: 'Save',
+    onConfirm: (newName) => {
+      if (!newName || !newName.trim()) return;
+      session.retailer = newName.trim();
+      storageSaveSession(session);
+      if (state.sessionId === id) state.retailer = newName.trim();
+      renderSessionList();
+      toast('Renamed');
+    },
+  });
+}
+
+function confirmDeleteSession(id) {
+  const idx = storageLoadIndex().find(x => x.id === id);
+  if (!idx) return;
+  showModal('Delete reconciliation?', `This will permanently delete <strong>${escapeHtml(idx.retailer)}</strong>. This cannot be undone.`, {
+    danger: true,
+    confirmLabel: 'Delete',
+    onConfirm: () => {
+      storageDeleteSession(id);
+      if (state.sessionId === id) {
+        // Clear current session if deleted
+        state.sessionId = null;
+        state.result = null;
+        showHome();
+      } else {
+        renderSessionList();
+      }
+      toast('Deleted');
+    },
+  });
+}
+
+function renderResults() {
+  const r = state.result;
+  if (!r) return;
+
+  $('result-retailer').textContent = r.retailer;
+  $('result-period').textContent = `${fmtDate(r.periodFrom)} to ${fmtDate(r.periodTo)}`;
+  $('meta-info').textContent = `${r.retailer} • ${r.tally.length + r.logic.length} txns`;
+
+  // Stats
+  const matchPctTally = (r.matched / r.tally.length * 100).toFixed(1);
+  const matchPctLogic = (r.matchedLogic / r.logic.length * 100).toFixed(1);
+  let totalT = 0, totalL = 0;
+  for (const v of Object.values(r.accountBalances)) {
+    totalT += v.tally; totalL += v.logic;
+  }
+  const netDiff = totalT - totalL;
+  const cls = Math.abs(netDiff) < 1000 ? 'ok' : 'gap';
+
+  $('result-stats').innerHTML = `
+    <div class="stat">
+      <div class="label">Tally Matched</div>
+      <div class="value">${r.matched} <span style="font-size: 13px; color: var(--muted);">/ ${r.tally.length}</span></div>
+      <div class="sub">${matchPctTally}%</div>
+    </div>
+    <div class="stat">
+      <div class="label">Logic Matched</div>
+      <div class="value">${r.matchedLogic} <span style="font-size: 13px; color: var(--muted);">/ ${r.logic.length}</span></div>
+      <div class="sub">${matchPctLogic}%</div>
+    </div>
+    <div class="stat">
+      <div class="label">Total Tally</div>
+      <div class="value">${fmtINR(totalT)}</div>
+    </div>
+    <div class="stat">
+      <div class="label">Total Logic</div>
+      <div class="value">${fmtINR(totalL)}</div>
+    </div>
+    <div class="stat">
+      <div class="label">Net Difference</div>
+      <div class="value ${cls}">${fmtINR(netDiff)}</div>
+      <div class="sub">${cls === 'ok' ? 'Within rounding' : 'Investigate'}</div>
+    </div>
+  `;
+
+  // Balance table
+  const tbody = $('balance-table').querySelector('tbody');
+  tbody.innerHTML = '';
+  const tags = Object.keys(r.accountBalances).sort();
+  for (const tag of tags) {
+    const v = r.accountBalances[tag];
+    const diff = v.tally - v.logic;
+    const status = Math.abs(diff) < 100
+      ? '<span class="badge ok">Reconciled</span>'
+      : Math.abs(diff) < 5000
+      ? '<span class="badge warn">Minor</span>'
+      : '<span class="badge gap">Investigate</span>';
+    tbody.innerHTML += `
+      <tr>
+        <td>${tag}</td>
+        <td class="num">${fmtINR(v.tally)}</td>
+        <td class="num">${fmtINR(v.logic)}</td>
+        <td class="num"><strong>${fmtINR(diff)}</strong></td>
+        <td>${status}</td>
+      </tr>
+    `;
+  }
+  // Total row
+  tbody.innerHTML += `
+    <tr style="background: var(--bg); font-weight: 600;">
+      <td>TOTAL</td>
+      <td class="num">${fmtINR(totalT)}</td>
+      <td class="num">${fmtINR(totalL)}</td>
+      <td class="num">${fmtINR(netDiff)}</td>
+      <td></td>
+    </tr>
+  `;
+
+  // Counts
+  $('count-matched').textContent = r.matched;
+  $('count-tally-only').textContent = r.tally.length - r.matched;
+  $('count-logic-only').textContent = r.logic.length - r.matchedLogic;
+  $('count-rectification').textContent = buildRectifications().length;
+
+  // Account filter
+  const accSelect = $('filter-account');
+  accSelect.innerHTML = '<option value="">All accounts</option>' + tags.map(t => `<option value="${t}">${t}</option>`).join('');
+
+  renderTxnTable();
+}
+
+function renderTxnTable() {
+  const r = state.result;
+  if (!r) return;
+  const tab = state.filter.tab;
+  const passSelect = $('filter-pass');
+  passSelect.classList.toggle('hidden', tab !== 'matched');
+  $('filter-bar').classList.toggle('hidden', tab === 'rectification');
+
+  const thead = $('txn-table').querySelector('thead');
+  const tbody = $('txn-table').querySelector('tbody');
+
+  // Special case: rectification tab renders differently
+  if (tab === 'rectification') {
+    const recs = buildRectifications();
+    thead.innerHTML = `
+      <tr>
+        <th style="width: 30px;">#</th>
+        <th>Description</th>
+        <th>Date</th>
+        <th class="num">Amount</th>
+        <th>Tally Record</th>
+        <th>Logic Record</th>
+        <th>Suggested Rectification</th>
+      </tr>
+    `;
+    tbody.innerHTML = '';
+    if (recs.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty"><div class="icon">✓</div>No rectifications needed</td></tr>`;
+      return;
+    }
+    for (const rec of recs) {
+      const kindBadge = {
+        'cross-ledger': '<span class="badge warn">Cross-ledger</span>',
+        'amount-mismatch': '<span class="badge gap">Amt mismatch</span>',
+        'scheme-mismatch': '<span class="badge gap">Scheme mismatch</span>',
+        'tally-only': '<span class="badge gap">Tally only</span>',
+        'logic-only': '<span class="badge gap">Logic only</span>',
+      }[rec.kind] || '';
+      const optionsHtml = `
+        <div style="margin-bottom: 8px;">
+          <strong style="color: var(--accent);">${escapeHtml(rec.optionA.label)}</strong>
+          <div style="font-size: 11px; color: var(--muted); margin: 2px 0 4px 0;">Pass entry in <strong>${rec.optionA.system}</strong></div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; white-space: pre-wrap; background: var(--bg); padding: 6px 8px; border-radius: 3px;">${escapeHtml(rec.optionA.entries)}</div>
+        </div>
+        ${rec.optionB ? `
+        <div>
+          <strong style="color: var(--accent);">${escapeHtml(rec.optionB.label)}</strong>
+          <div style="font-size: 11px; color: var(--muted); margin: 2px 0 4px 0;">Pass entry in <strong>${rec.optionB.system}</strong></div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; white-space: pre-wrap; background: var(--bg); padding: 6px 8px; border-radius: 3px;">${escapeHtml(rec.optionB.entries)}</div>
+        </div>` : ''}
+      `;
+      tbody.innerHTML += `
+        <tr>
+          <td>${rec.no}</td>
+          <td>${kindBadge}<br>${escapeHtml(rec.desc)}</td>
+          <td class="dim">${fmtDate(rec.date)}</td>
+          <td class="num"><strong>${fmtINR(rec.amount)}</strong></td>
+          <td class="dim" style="max-width: 220px; font-size: 11px;">${escapeHtml(rec.tallyRecord)}</td>
+          <td class="dim" style="max-width: 220px; font-size: 11px;">${escapeHtml(rec.logicRecord)}</td>
+          <td style="min-width: 320px;">${optionsHtml}</td>
+        </tr>
+      `;
+    }
+    return;
+  }
+
+  let rows;
+  if (tab === 'matched') {
+    // Matched pairs
+    const logicById = {};
+    for (const l of r.logic) logicById[l.id] = l;
+    const matched = r.tally.filter(t => t.matched).map(t => ({ t, l: logicById[t.matchId] }));
+    rows = matched;
+    thead.innerHTML = `
+      <tr>
+        <th>Account</th>
+        <th>Pass</th>
+        <th>Date</th>
+        <th>Tally Vch</th>
+        <th>Tally Particulars</th>
+        <th>Logic Doc</th>
+        <th>Logic Narration</th>
+        <th>Dir</th>
+        <th class="num">Amount</th>
+        <th style="width: 70px;"></th>
+      </tr>
+    `;
+  } else if (tab === 'tally-only') {
+    rows = r.tally.filter(t => !t.matched);
+    thead.innerHTML = `
+      <tr>
+        <th>Account</th>
+        <th>Date</th>
+        <th>Vch Type</th>
+        <th>Vch No</th>
+        <th>Particulars</th>
+        <th>Dir</th>
+        <th class="num">Amount</th>
+        <th style="width: 90px;"></th>
+      </tr>
+    `;
+  } else {
+    rows = r.logic.filter(l => !l.matched);
+    thead.innerHTML = `
+      <tr>
+        <th>Account</th>
+        <th>Date</th>
+        <th>Doc No</th>
+        <th>Narration</th>
+        <th>Dir</th>
+        <th class="num">Amount</th>
+        <th style="width: 90px;"></th>
+      </tr>
+    `;
+  }
+
+  // Apply filters
+  const f = state.filter;
+  const search = (f.search || '').toLowerCase();
+  rows = rows.filter(item => {
+    const t = tab === 'matched' ? item.t : item;
+    const l = tab === 'matched' ? item.l : item;
+    const target = tab === 'matched' ? t : item;
+    if (f.account && target.account !== f.account) return false;
+    if (f.direction && target.direction !== f.direction) return false;
+    if (tab === 'matched' && f.pass && t.matchPass !== f.pass) return false;
+    if (search) {
+      const blob = tab === 'matched'
+        ? `${t.vchNo} ${t.particulars} ${l ? l.docNo : ''} ${l ? l.narration : ''}`.toLowerCase()
+        : tab === 'tally-only'
+        ? `${target.vchNo} ${target.particulars} ${target.vchType}`.toLowerCase()
+        : `${target.docNo} ${target.narration}`.toLowerCase();
+      if (!blob.includes(search)) return false;
+    }
+    return true;
+  });
+
+  tbody.innerHTML = '';
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="10" class="empty"><div class="icon">∅</div>No entries</td></tr>`;
+    return;
+  }
+
+  // Identify currently selected unmatched item (for pairing UI)
+  const sel = state.selection || null;
+
+  for (const item of rows) {
+    let html;
+    if (tab === 'matched') {
+      const t = item.t, l = item.l;
+      const passClass = ['P4', 'P5'].includes(t.matchPass) ? 'warn' : (t.matchPass === 'P6' ? 'gap' : (t.matchPass === 'M' ? 'ok' : 'muted'));
+      const exclBadge = (t.excluded || (l && l.excluded)) ? ' <span class="badge muted">Excluded</span>' : '';
+      html = `
+        <tr>
+          <td>${t.account}</td>
+          <td><span class="badge ${passClass}">${t.matchPass}</span>${exclBadge}</td>
+          <td class="dim">${fmtDate(t.date)}</td>
+          <td><strong>${escapeHtml(t.vchNo || '-')}</strong> <span class="dim">${escapeHtml(t.vchType)}</span></td>
+          <td class="dim">${escapeHtml(t.particulars)}</td>
+          <td><strong>${l ? escapeHtml(l.docNo) : '-'}</strong></td>
+          <td class="dim">${l ? escapeHtml(l.narration) : ''}</td>
+          <td>${t.direction}</td>
+          <td class="num">${t.matchPass === 'P6' && l ? `T:${fmtINR(t.amount)} / L:${fmtINR(l.amount)}` : fmtINR(t.amount)}</td>
+          <td><button class="row-act" data-action="unpair" data-tally-id="${t.id}" data-logic-id="${l ? l.id : ''}" title="Unpair this match">⊘ Unpair</button></td>
+        </tr>
+      `;
+    } else if (tab === 'tally-only') {
+      const isSel = sel && sel.source === 'Tally' && sel.id === item.id;
+      const exclBadge = item.excluded ? ' <span class="badge muted">Excluded</span>' : '';
+      html = `
+        <tr class="${isSel ? 'selected' : ''}" style="${isSel ? 'background: var(--accent-light);' : ''}">
+          <td>${item.account}${exclBadge}</td>
+          <td class="dim">${fmtDate(item.date)}</td>
+          <td>${escapeHtml(item.vchType)}</td>
+          <td><strong>${escapeHtml(item.vchNo)}</strong></td>
+          <td class="dim">${escapeHtml(item.particulars)}</td>
+          <td>${item.direction}</td>
+          <td class="num">${fmtINR(item.amount)}</td>
+          <td>
+            ${item.excluded
+              ? `<button class="row-act" data-action="unexclude" data-id="${item.id}">↻ Re-include</button>`
+              : isSel
+                ? `<button class="row-act" data-action="cancel-select">✕ Cancel</button>`
+                : `<button class="row-act" data-action="select" data-source="Tally" data-id="${item.id}">⇄ Pair</button>
+                   <button class="row-act" data-action="exclude" data-id="${item.id}" data-source="Tally">⊘ Exclude</button>`}
+          </td>
+        </tr>
+      `;
+    } else {
+      const isSel = sel && sel.source === 'Logic' && sel.id === item.id;
+      const exclBadge = item.excluded ? ' <span class="badge muted">Excluded</span>' : '';
+      html = `
+        <tr class="${isSel ? 'selected' : ''}" style="${isSel ? 'background: var(--accent-light);' : ''}">
+          <td>${item.account}${exclBadge}</td>
+          <td class="dim">${fmtDate(item.date)}</td>
+          <td><strong>${escapeHtml(item.docNo)}</strong></td>
+          <td class="dim">${escapeHtml(item.narration)}</td>
+          <td>${item.direction}</td>
+          <td class="num">${fmtINR(item.amount)}</td>
+          <td>
+            ${item.excluded
+              ? `<button class="row-act" data-action="unexclude" data-id="${item.id}">↻ Re-include</button>`
+              : isSel
+                ? `<button class="row-act" data-action="cancel-select">✕ Cancel</button>`
+                : `<button class="row-act" data-action="select" data-source="Logic" data-id="${item.id}">⇄ Pair</button>
+                   <button class="row-act" data-action="exclude" data-id="${item.id}" data-source="Logic">⊘ Exclude</button>`}
+          </td>
+        </tr>
+      `;
+    }
+    tbody.innerHTML += html;
+  }
+
+  // Wire row action buttons
+  tbody.querySelectorAll('.row-act').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleRowAction(btn.dataset);
+    });
+  });
+
+  // Cross-tab pairing prompt: if user selected a Tally item, on logic-only tab show "Pair with this" CTA per row
+  if (sel) {
+    showPairBanner(sel);
+  } else {
+    hidePairBanner();
+  }
+}
+
+function showPairBanner(sel) {
+  let banner = $('pair-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'pair-banner';
+    banner.style.cssText = 'position: sticky; top: 0; background: var(--accent); color: white; padding: 10px 14px; border-radius: 4px; margin-bottom: 8px; z-index: 5; display: flex; justify-content: space-between; align-items: center; font-size: 13px;';
+    const tabs = document.querySelector('.tabs');
+    if (tabs && tabs.parentElement) tabs.parentElement.insertBefore(banner, tabs);
+  }
+  const otherTab = sel.source === 'Tally' ? 'logic-only' : 'tally-only';
+  banner.innerHTML = `
+    Selected ${sel.source} item ${escapeHtml(sel.label)}. Switch to <strong>In ${sel.source === 'Tally' ? 'Logic' : 'Tally'} Only</strong> tab and click <strong>⇄ Pair</strong> on the matching item.
+    <button class="row-act" data-action="cancel-select" style="background: white; color: var(--accent);">Cancel</button>
+  `;
+  banner.querySelector('.row-act').addEventListener('click', () => {
+    handleRowAction({ action: 'cancel-select' });
+  });
+}
+
+function hidePairBanner() {
+  const banner = $('pair-banner');
+  if (banner) banner.remove();
+}
+
+function handleRowAction(data) {
+  const action = data.action;
+  if (action === 'select') {
+    const source = data.source;
+    const id = data.id;
+    const item = source === 'Tally' ? state.result.tally.find(x => x.id === id) : state.result.logic.find(x => x.id === id);
+    if (!item) return;
+    const label = source === 'Tally'
+      ? `${item.vchNo || ''} ${fmtINR(item.amount)} ${fmtDate(item.date)}`
+      : `${item.docNo || ''} ${fmtINR(item.amount)} ${fmtDate(item.date)}`;
+    if (state.selection && state.selection.source !== source) {
+      // Pair: if existing selection on the other side, pair them
+      const tallyId = state.selection.source === 'Tally' ? state.selection.id : id;
+      const logicId = state.selection.source === 'Logic' ? state.selection.id : id;
+      state.selection = null;
+      manualPair(tallyId, logicId);
+      return;
+    }
+    state.selection = { source, id, label };
+    renderTxnTable();
+  } else if (action === 'cancel-select') {
+    state.selection = null;
+    renderTxnTable();
+  } else if (action === 'unpair') {
+    const tallyId = data.tallyId;
+    const logicId = data.logicId;
+    if (!tallyId || !logicId) return;
+    manualUnpair(tallyId, logicId);
+  } else if (action === 'exclude') {
+    const id = data.id;
+    const source = data.source;
+    showModal('Exclude from reconciliation?', 'Optional reason (helpful for audit trail):', {
+      input: true,
+      defaultValue: '',
+      confirmLabel: 'Exclude',
+      onConfirm: (reason) => manualExclude(id, source, reason),
+    });
+  } else if (action === 'unexclude') {
+    manualUnexclude(data.id);
+  }
+}
+
+// ============================================================
+// SETTINGS MODAL
+// ============================================================
+function openSettingsModal() {
+  const s = state.settings || defaultSettings();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.style.maxWidth = '720px';
+  modal.innerHTML = `
+    <h3>Reconciliation Settings</h3>
+    <p>Tolerances and pattern rules for the matching engine. Click <strong>Apply & Re-match</strong> to re-run with the new settings (uses already-loaded data; no need to re-upload).</p>
+    <div class="settings-grid">
+      <div class="field">
+        <label>Amount tolerance (strict, ₹) — bill ref matches</label>
+        <input type="number" id="set-amountStrict" value="${s.amountStrict}">
+      </div>
+      <div class="field">
+        <label>Amount tolerance (loose, ₹) — amt+date matches</label>
+        <input type="number" id="set-amountLoose" value="${s.amountLoose}">
+      </div>
+      <div class="field">
+        <label>Amount tolerance (scheme, ₹)</label>
+        <input type="number" id="set-amountScheme" value="${s.amountScheme}">
+      </div>
+      <div class="field">
+        <label>Date window — same account (days)</label>
+        <input type="number" id="set-daysSameAccount" value="${s.daysSameAccount}">
+      </div>
+      <div class="field">
+        <label>Date window — cross account (days)</label>
+        <input type="number" id="set-daysCrossAccount" value="${s.daysCrossAccount}">
+      </div>
+      <div class="field">
+        <label>Date window — scheme (days)</label>
+        <input type="number" id="set-daysScheme" value="${s.daysScheme}">
+      </div>
+    </div>
+
+    <div class="field" style="margin-top: 16px;">
+      <label>Custom Logic prefixes to strip (one per line)</label>
+      <textarea id="set-customLogicPrefixes" placeholder="e.g.&#10;JKKCL-&#10;JABC-">${escapeHtml(s.customLogicPrefixes || '')}</textarea>
+    </div>
+
+    <div class="settings-grid">
+      <div class="field">
+        <label>Tally scheme keywords (comma-separated)</label>
+        <textarea id="set-schemeKeywordsTally">${escapeHtml(s.schemeKeywordsTally || '')}</textarea>
+      </div>
+      <div class="field">
+        <label>Logic scheme keywords (comma-separated)</label>
+        <textarea id="set-schemeKeywordsLogic">${escapeHtml(s.schemeKeywordsLogic || '')}</textarea>
+      </div>
+    </div>
+    <div class="field">
+      <label>Logic scheme doc-no prefixes (comma-separated)</label>
+      <input type="text" id="set-schemeLogicPrefixes" value="${escapeHtml(s.schemeLogicPrefixes || '')}">
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn" id="settings-reset">Reset to defaults</button>
+      <button class="btn" id="settings-cancel">Cancel</button>
+      <button class="btn primary" id="settings-apply">Apply & Re-match</button>
+    </div>
+  `;
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  $('settings-cancel').addEventListener('click', close);
+  $('settings-reset').addEventListener('click', () => {
+    state.settings = defaultSettings();
+    TOLERANCES = state.settings;
+    close();
+    rerunMatching();
+  });
+  $('settings-apply').addEventListener('click', () => {
+    state.settings = {
+      amountStrict: parseFloat($('set-amountStrict').value) || 0,
+      amountLoose: parseFloat($('set-amountLoose').value) || 0,
+      amountScheme: parseFloat($('set-amountScheme').value) || 0,
+      daysSameAccount: parseInt($('set-daysSameAccount').value) || 0,
+      daysCrossAccount: parseInt($('set-daysCrossAccount').value) || 0,
+      daysScheme: parseInt($('set-daysScheme').value) || 0,
+      customLogicPrefixes: $('set-customLogicPrefixes').value,
+      schemeKeywordsTally: $('set-schemeKeywordsTally').value,
+      schemeKeywordsLogic: $('set-schemeKeywordsLogic').value,
+      schemeLogicPrefixes: $('set-schemeLogicPrefixes').value,
+    };
+    TOLERANCES = state.settings;
+    close();
+    rerunMatching();
+  });
+}
+
+// Re-run matching using existing in-memory transactions (no re-upload needed)
+function rerunMatching() {
+  if (!state.result) {
+    toast('No result loaded. Re-upload files to re-run.');
+    return;
+  }
+  // Reset all match status on existing txns
+  for (const t of state.result.tally) {
+    t.matched = false; t.matchId = null; t.matchPass = null; t.matchNotes = '';
+  }
+  for (const l of state.result.logic) {
+    l.matched = false; l.matchId = null; l.matchPass = null; l.matchNotes = '';
+  }
+  const tally = state.result.tally;
+  const logic = state.result.logic;
+  // Recompute bill refs (in case prefix settings changed)
+  for (const t of tally) t.billRef = normalizeRef(t.vchNo);
+  for (const l of logic) {
+    const fromNarr = extractBillFromNarration(l.narration);
+    l.billRef = fromNarr || normalizeRef(l.docNo);
+  }
+
+  const p1 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account || !t.billRef || !l.billRef || t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction || Math.abs(t.amount - l.amount) > TOLERANCES.amountStrict) return { ok: false };
+    return { ok: true, note: 'Bill ref match' };
+  }, 'P1');
+  const p2 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account || t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysSameAccount) return { ok: false };
+    return { ok: true, note: `Amt+date (±${days}d)` };
+  }, 'P2');
+  const p3 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account) return { ok: false };
+    if (!isSchemeTally(t) || !isSchemeLogic(l)) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountScheme) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysScheme) return { ok: false };
+    const note = (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose)
+      ? `Scheme (${days}d, ₹${(t.amount - l.amount).toFixed(0)} mismatch)`
+      : `Scheme (±${days}d)`;
+    return { ok: true, note };
+  }, 'P3');
+  const p4 = matchPass(tally, logic, (t, l) => {
+    if (t.account === l.account || !t.billRef || !l.billRef || t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction || Math.abs(t.amount - l.amount) > TOLERANCES.amountStrict) return { ok: false };
+    return { ok: true, note: `Cross-ledger T→${t.account}, L→${l.account}` };
+  }, 'P4');
+  const p5 = matchPass(tally, logic, (t, l) => {
+    if (t.account === l.account || t.direction !== l.direction) return { ok: false };
+    if (Math.abs(t.amount - l.amount) > TOLERANCES.amountLoose) return { ok: false };
+    const days = daysBetween(t.date, l.date);
+    if (days > TOLERANCES.daysCrossAccount) return { ok: false };
+    return { ok: true, note: `Cross-ledger T→${t.account}, L→${l.account} (±${days}d)` };
+  }, 'P5');
+  const p6 = matchPass(tally, logic, (t, l) => {
+    if (t.account !== l.account || !t.billRef || !l.billRef || t.billRef !== l.billRef) return { ok: false };
+    if (t.direction !== l.direction) return { ok: false };
+    return { ok: true, note: `Amount mismatch ₹${(t.amount - l.amount).toFixed(0)}` };
+  }, 'P6');
+
+  state.result.passes = { P1: p1.length, P2: p2.length, P3: p3.length, P4: p4.length, P5: p5.length, P6: p6.length };
+  state.result.matched = tally.filter(t => t.matched).length;
+  state.result.matchedLogic = logic.filter(l => l.matched).length;
+  state.result.runAt = new Date().toISOString();
+
+  // Reapply manual overrides
+  applyManualOverrides();
+  saveCurrentSession();
+  renderResults();
+  toast(`Re-matched: ${state.result.matched} Tally / ${state.result.matchedLogic} Logic`);
+}
+
+// ============================================================
+// EXCEL EXPORT
+// ============================================================
+function exportToExcel() {
+  if (!state.result) { toast('Nothing to export'); return; }
+  const r = state.result;
+  const wb = XLSX.utils.book_new();
+  const period = `${fmtDate(state.periodFrom)} to ${fmtDate(state.periodTo)}`;
+
+  // === Sheet 1: Summary ===
+  const summary = [
+    ['Tally vs Logic Reconciliation'],
+    [`Retailer: ${state.retailer}`],
+    [`Period: ${period}`],
+    [`Reconciliation date: ${fmtDate(new Date().toISOString().slice(0,10))}`],
+    [],
+    ['Account-Level Closing Balance Comparison'],
+    ['Account', 'Tally Closing', 'Logic Closing', 'Difference (T-L)', 'Status'],
+  ];
+  let totalT = 0, totalL = 0;
+  const tags = Object.keys(r.accountBalances).sort();
+  for (const tag of tags) {
+    const v = r.accountBalances[tag];
+    const diff = v.tally - v.logic;
+    totalT += v.tally; totalL += v.logic;
+    const status = Math.abs(diff) < 100 ? 'Reconciled' : (Math.abs(diff) < 5000 ? 'Minor' : 'Investigate');
+    summary.push([tag, v.tally, v.logic, diff, status]);
+  }
+  summary.push(['TOTAL', totalT, totalL, totalT - totalL, '']);
+  summary.push([]);
+  summary.push(['Matching Statistics']);
+  summary.push(['Pass', 'Description', 'Matches']);
+  const passDesc = {
+    P1: 'Same account, exact bill ref + amount',
+    P2: 'Same account, amount + date ±7d',
+    P3: 'Same account, scheme/discount entries',
+    P4: 'Cross-account, exact bill ref',
+    P5: 'Cross-account, amount + date ±3d',
+    P6: 'Same account & ref, amount differs',
+    M:  'Manual pair (user-set)',
+  };
+  const passCounts = {};
+  for (const t of r.tally) {
+    if (!t.matchPass) continue;
+    passCounts[t.matchPass] = (passCounts[t.matchPass] || 0) + 1;
+  }
+  for (const p of ['P1','P2','P3','P4','P5','P6','M']) {
+    if (passCounts[p]) summary.push([p, passDesc[p], passCounts[p]]);
+  }
+  summary.push([]);
+  summary.push([`Tally entries matched: ${r.matched} / ${r.tally.length} (${(r.matched/r.tally.length*100).toFixed(1)}%)`]);
+  summary.push([`Logic entries matched: ${r.matchedLogic} / ${r.logic.length} (${(r.matchedLogic/r.logic.length*100).toFixed(1)}%)`]);
+
+  const ws1 = XLSX.utils.aoa_to_sheet(summary);
+  ws1['!cols'] = [{ wch: 16 }, { wch: 36 }, { wch: 18 }, { wch: 18 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, ws1, '1. Summary');
+
+  // === Sheet 2: Rectification Entries ===
+  const recs = buildRectifications();
+  const recRows = [
+    ['Rectification Entries — choose ONE option per item'],
+    [],
+    ['#', 'Description', 'Date', 'Amount', 'Tally Record', 'Logic Record', 'Option', 'Pass entry in', 'Suggested Entry'],
+  ];
+  for (const rec of recs) {
+    recRows.push([rec.no, rec.desc, fmtDate(rec.date), rec.amount, rec.tallyRecord, rec.logicRecord, rec.optionA.label, rec.optionA.system, rec.optionA.entries]);
+    if (rec.optionB) recRows.push(['', '', '', '', '', '', rec.optionB.label, rec.optionB.system, rec.optionB.entries]);
+  }
+  const ws2 = XLSX.utils.aoa_to_sheet(recRows);
+  ws2['!cols'] = [{ wch: 4 }, { wch: 35 }, { wch: 12 }, { wch: 14 }, { wch: 35 }, { wch: 35 }, { wch: 30 }, { wch: 14 }, { wch: 50 }];
+  XLSX.utils.book_append_sheet(wb, ws2, '2. Rectification Entries');
+
+  // === Sheet 3: Matched ===
+  const logicById = {}; for (const l of r.logic) logicById[l.id] = l;
+  const matchedRows = [['Account', 'Match', 'Tally Date', 'Tally Vch Type', 'Tally Vch No', 'Tally Particulars', 'Logic Date', 'Logic Doc No', 'Logic Narration', 'Direction', 'Amount']];
+  const matched = r.tally.filter(t => t.matched).map(t => ({ t, l: logicById[t.matchId] }));
+  matched.sort((a, b) => a.t.account.localeCompare(b.t.account) || (a.t.dateStr || '').localeCompare(b.t.dateStr || ''));
+  for (const { t, l } of matched) {
+    matchedRows.push([
+      t.account, t.matchPass, fmtDate(t.date), t.vchType, t.vchNo, t.particulars,
+      l ? fmtDate(l.date) : '', l ? l.docNo : '', l ? l.narration : '', t.direction,
+      t.matchPass === 'P6' && l ? `T:${t.amount} / L:${l.amount}` : t.amount,
+    ]);
+  }
+  const ws3 = XLSX.utils.aoa_to_sheet(matchedRows);
+  ws3['!cols'] = [{ wch: 10 }, { wch: 8 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 40 }, { wch: 8 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, ws3, '3. Matched Entries');
+
+  // === Sheet 4: In Tally Only ===
+  const tonlyRows = [['Account', 'Date', 'Vch Type', 'Vch No', 'Particulars', 'Direction', 'Amount']];
+  const unmatchedT = r.tally.filter(t => !t.matched && !t.excluded).sort((a, b) => a.account.localeCompare(b.account) || (a.dateStr || '').localeCompare(b.dateStr || ''));
+  for (const t of unmatchedT) {
+    tonlyRows.push([t.account, fmtDate(t.date), t.vchType, t.vchNo, t.particulars, t.direction, t.amount]);
+  }
+  const ws4 = XLSX.utils.aoa_to_sheet(tonlyRows);
+  ws4['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 35 }, { wch: 10 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, ws4, '4. In Tally Only');
+
+  // === Sheet 5: In Logic Only ===
+  const lonlyRows = [['Account', 'Date', 'Doc No', 'Narration', 'Direction', 'Amount']];
+  const unmatchedL = r.logic.filter(l => !l.matched && !l.excluded).sort((a, b) => a.account.localeCompare(b.account) || (a.dateStr || '').localeCompare(b.dateStr || ''));
+  for (const l of unmatchedL) {
+    lonlyRows.push([l.account, fmtDate(l.date), l.docNo, l.narration, l.direction, l.amount]);
+  }
+  const ws5 = XLSX.utils.aoa_to_sheet(lonlyRows);
+  ws5['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 50 }, { wch: 10 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, ws5, '5. In Logic Only');
+
+  // === Sheet 6: Excluded (only if any) ===
+  const excludedItems = [
+    ...r.tally.filter(t => t.excluded).map(t => ({ source: 'Tally', item: t })),
+    ...r.logic.filter(l => l.excluded).map(l => ({ source: 'Logic', item: l })),
+  ];
+  if (excludedItems.length > 0) {
+    const exRows = [['Source', 'Account', 'Date', 'Ref', 'Description', 'Direction', 'Amount', 'Reason for exclusion']];
+    const ovExcluded = (state.manualOverrides && state.manualOverrides.excluded) || [];
+    const reasonById = {};
+    for (const x of ovExcluded) reasonById[x.id] = x.reason;
+    for (const { source, item } of excludedItems) {
+      exRows.push([
+        source, item.account, fmtDate(item.date),
+        source === 'Tally' ? item.vchNo : item.docNo,
+        source === 'Tally' ? item.particulars : item.narration,
+        item.direction, item.amount, reasonById[item.id] || '',
+      ]);
+    }
+    const ws6 = XLSX.utils.aoa_to_sheet(exRows);
+    ws6['!cols'] = [{ wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 35 }, { wch: 10 }, { wch: 16 }, { wch: 35 }];
+    XLSX.utils.book_append_sheet(wb, ws6, '6. Excluded');
+  }
+
+  // Trigger download
+  const safeName = String(state.retailer || 'reconciliation').replace(/[^a-z0-9]+/gi, '_').slice(0, 60);
+  const date = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `Reconciliation_${safeName}_${date}.xlsx`);
+  toast('Excel file downloaded');
+}
+
+
+// ============================================================
+// EVENT HANDLERS
+// ============================================================
+function setupEventHandlers() {
+  // ----- Home view -----
+  $('btn-new').addEventListener('click', () => {
+    startNewReconciliation();
+  });
+
+  // ----- Setup view -----
+  const dz = $('dropzone');
+  const fi = $('file-input');
+  dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault();
+    dz.classList.remove('drag');
+    handleFiles(e.dataTransfer.files);
+  });
+  fi.addEventListener('change', e => handleFiles(e.target.files));
+
+  $('retailer-name').addEventListener('input', e => state.retailer = e.target.value);
+  $('period-from').addEventListener('change', e => state.periodFrom = e.target.value);
+  $('period-to').addEventListener('change', e => state.periodTo = e.target.value);
+  state.periodFrom = $('period-from').value;
+  state.periodTo = $('period-to').value;
+
+  $('btn-clear').addEventListener('click', () => {
+    state.files = [];
+    renderFileList();
+    renderInventory();
+  });
+  $('btn-reconcile').addEventListener('click', () => {
+    if (!state.retailer.trim()) { toast('Enter retailer name first'); return; }
+    if (state.files.length === 0) { toast('Add at least one file'); return; }
+    runFullReconciliation();
+  });
+
+  $('setup-back-home').addEventListener('click', () => {
+    if (state.files.length > 0) {
+      showModal('Discard files?', 'You have unloaded files. Going back will discard them.', {
+        confirmLabel: 'Discard',
+        danger: true,
+        onConfirm: () => {
+          state.files = [];
+          state.retailer = '';
+          $('retailer-name').value = '';
+          renderFileList();
+          renderInventory();
+          showHome();
+        },
+      });
+    } else {
+      showHome();
+    }
+  });
+
+  // ----- Results view -----
+  $('back-to-home').addEventListener('click', () => showHome());
+
+  $('btn-settings').addEventListener('click', openSettingsModal);
+  $('btn-export').addEventListener('click', exportToExcel);
+
+  $('btn-rerun').addEventListener('click', () => {
+    showModal('Re-run reconciliation?', 'You will need to re-upload the source files. The current saved session will be overwritten when you re-run.', {
+      confirmLabel: 'Continue',
+      onConfirm: () => {
+        // Keep retailer + period, clear files and result
+        state.files = [];
+        $('retailer-name').value = state.retailer;
+        $('period-from').value = state.periodFrom;
+        $('period-to').value = state.periodTo;
+        // sessionId is retained so save will overwrite
+        showSetup();
+        renderFileList();
+        renderInventory();
+      },
+    });
+  });
+
+  $('btn-rename').addEventListener('click', () => {
+    if (!state.sessionId) { toast('No session to rename'); return; }
+    showModal('Rename reconciliation', 'New name:', {
+      input: true,
+      defaultValue: state.retailer,
+      confirmLabel: 'Save',
+      onConfirm: (newName) => {
+        if (!newName || !newName.trim()) return;
+        state.retailer = newName.trim();
+        if (state.result) state.result.retailer = newName.trim();
+        saveCurrentSession();
+        renderResults();
+        toast('Renamed');
+      },
+    });
+  });
+
+  $('btn-delete-session').addEventListener('click', () => {
+    if (!state.sessionId) { toast('No saved session'); return; }
+    showModal('Delete reconciliation?', `This will permanently delete <strong>${escapeHtml(state.retailer)}</strong>. This cannot be undone.`, {
+      danger: true,
+      confirmLabel: 'Delete',
+      onConfirm: () => {
+        storageDeleteSession(state.sessionId);
+        state.sessionId = null;
+        state.result = null;
+        showHome();
+        toast('Deleted');
+      },
+    });
+  });
+
+  // ----- Tabs and filters (results) -----
+  document.querySelectorAll('.tabs button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.filter.tab = btn.dataset.tab;
+      renderTxnTable();
+    });
+  });
+
+  $('filter-search').addEventListener('input', e => { state.filter.search = e.target.value; renderTxnTable(); });
+  $('filter-account').addEventListener('change', e => { state.filter.account = e.target.value; renderTxnTable(); });
+  $('filter-direction').addEventListener('change', e => { state.filter.direction = e.target.value; renderTxnTable(); });
+  $('filter-pass').addEventListener('change', e => { state.filter.pass = e.target.value; renderTxnTable(); });
+}
+
+function startNewReconciliation() {
+  // Reset all state for a new session
+  state.files = [];
+  state.retailer = '';
+  state.sessionId = null;
+  state.result = null;
+  $('retailer-name').value = '';
+  $('period-from').value = '2025-04-01';
+  $('period-to').value = '2026-03-31';
+  state.periodFrom = '2025-04-01';
+  state.periodTo = '2026-03-31';
+  renderFileList();
+  renderInventory();
+  showSetup();
+}
+
+setupEventHandlers();
+showHome();
+
+</script>
+</body>
+</html>
