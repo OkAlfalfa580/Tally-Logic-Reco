@@ -1,52 +1,72 @@
-# Tally ↔ Logic Reconciliation
+# GRC Garments — Tally vs Logic Reconciliation Tool
 
-A browser-based tool for reconciling ledger transactions between **Tally** and **Logic** ERP systems. The entire app lives in a single self-contained HTML file (`Tally-Logic Reco.html`) — no install, no server, just open it in a browser.
+A single-file HTML application for reconciling Tally (accounting) and Logic (retail billing) ledgers across all brands managed by GRC Garments Pvt. Ltd.
 
-## What it does
+## How to use
 
-Loads Tally and Logic ledger exports (Excel), matches transactions across the two systems by brand/segment tag, and reports:
+1. Open `index.html` in any modern browser (Chrome recommended)
+2. Click **+ New Reconciliation**
+3. Name the retailer and set the period
+4. Drag and drop ledger files — filenames must start with `Tally_` or `Logic_`
+5. Verify account tags in the File Inventory, then click **Run Reconciliation**
+6. Review results across the 4 tabs (Matched, In Tally Only, In Logic Only, Rectification Entries)
+7. Export to Excel using the **⬇ Export Excel** button
 
-- **Account-level closing balances** (Tally vs Logic side by side)
-- **Matched** transactions
-- **In Tally only** / **In Logic only** unmatched entries
-- **Rectification entries** (scheme/discount/claim differences)
-- **Excel export** of the full reconciliation
+## File naming convention
 
-## Quick Start
+| System | Format | Example |
+|--------|--------|---------|
+| Tally | `Tally_<RetailerName>_<Brand>.xlsx` or `.xls` | `Tally_MODI_COLLECTION_-_BH_-_ANGUL.xlsx` |
+| Logic | `Logic_<RetailerName>.xlsx` | `Logic_MODI_COLLECTION_-_ANGUL.xlsx` |
 
-1. **Rename Tally files**: prefix every Tally ledger filename with `Tally_`
-2. **Rename Logic files**: prefix every Logic ledger filename with `Logic_`
-3. **Open** `Tally-Logic Reco.html` in a browser and start a new reconciliation
-4. **Enter** the retailer name (e.g., `Padhi Lifestyle (MFK-GRC)`)
-5. **Drop** the renamed Tally and Logic files into the upload area
-6. **Verify tags** in the File Inventory — each account/ledger must carry the correct brand tag, and the *same* tag must be used on both the Tally and Logic side for a given brand
-7. **Run Reconciliation** and review the Summary, Account-level balances, and the four transaction tabs
-8. **Export to Excel** if needed
+## Supported brands
 
-## Filename Convention
+| Tag | Brand | Voucher Prefixes |
+|-----|-------|-----------------|
+| BH | BIBA Home / Being Human | BH-, SRBH- |
+| RR | Rare Rabbit | RRB-, SRRR- |
+| LEVIS | Levi's | GLVS- |
+| WC | W (womenswear) | WC-, WSR- |
+| MEGHA | NCL / Megha brand | NCL-, SNCL- |
+| KKCL | Kewal Kiran (Mufti/Killer) | KGMF-, KSPG-, KOTH- |
+| TWILLS | Twills | TW-, TWSR-, GFOT-, TLS- |
+| BLACKBERRYS | Blackberrys | BL-, BLSR-, SPBL- |
+| ZOLA | Zola | ZO-, ZOSR- |
+| SWEETDREAMS | Sweet Dreams | SD-, SDSR- |
+| BIBA | BIBA (standalone) | BB-, BBSR- |
+| DEAL | Deal | DL-, DLSR- |
+| MONTECARLO | Monte Carlo | MC-, MCSR- |
 
-The tool detects the source system from the filename prefix (case-insensitive):
+## Matching engine — 6 passes
 
-| Prefix | Recognized as |
-|---|---|
-| `Tally_`, `Tally `, `Tally-` | Tally ledger |
-| `Logic_`, `Logic `, `Logic-` | Logic ledger |
+| Pass | Logic |
+|------|-------|
+| P1 | Same account, exact bill reference + amount (±₹2) |
+| P2 | Same account, amount (±₹1) + date (±7 days) |
+| P3 | Same account, scheme/discount entries (±₹500, ±60 days) |
+| P4 | Cross-account, exact bill reference + amount |
+| P5 | Cross-account, amount (±₹1) + date (±3 days) |
+| P6 | Same account & reference, amount differs |
+| M | Manual pair (user-set) |
 
-Files without a recognized prefix are skipped with a warning.
+## Features
 
-## Tagging
+- **History** — all reconciliations saved in browser localStorage, reopenable anytime
+- **Manual override** — pair, unpair, or exclude individual entries with audit reason
+- **Settings** — adjust all matching tolerances per session; re-match without re-uploading
+- **Excel export** — 5-sheet report (Summary, Rectification Entries, Matched, Tally Only, Logic Only)
+- **Rectification entries** — auto-generated two-option suggestions for every unmatched item
 
-The **tag** identifies a brand/segment and is the key used to match transactions across Tally and Logic. The tool auto-detects tags, but you can edit any tag in the File Inventory before running the reco. Same brand → same tag on both sides.
+## Sessions
 
-## Settings
+Sessions persist in browser localStorage. Export to Excel regularly as your permanent record. Sessions are browser/machine specific and do not sync across devices.
 
-Customizable from the Settings panel after a run:
+## Version history
 
-- Custom Logic prefixes to strip from reference numbers
-- Scheme keywords / prefixes used to identify claim, discount, QPS, EOSS, reimbursement entries on each side
-
-## Files in this folder
-
-- `Tally-Logic Reco.html` — the application
-- `READ ME Guide.docx` — original 5-step guide
-- `README.md` — this file
+| Version | Changes |
+|---------|---------|
+| v1 | Core engine + UI |
+| v2 | History + session persistence |
+| v3 | Manual override + settings + Excel export |
+| v4 | Logic column layout variant fix; Twills brand; .xls support |
+| v5 | Blackberrys, Zola, Sweet Dreams, BIBA, Deal, Monte Carlo brands added |

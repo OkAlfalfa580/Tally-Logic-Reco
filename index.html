@@ -1083,21 +1083,21 @@ function parseTally(rows, accountTag) {
 }
 
 function parseLogic(rows) {
-  // Find the header row dynamically by content (looking for SNO. + ACCOUNT NAME).
-  // Header content: 'SNO.', 'ACCOUNT NAME', 'DOC DATE'/'DOC NO.', 'DOC NO.'/'DOC DATE',
-  //                 'NARRATION', 'DEBIT', 'CREDIT', 'RUNNING BALANCE'
-  // Two layouts: GLOBAL has DOC DATE in col 2, DOC NO in col 3.
-  //              Single-account has DOC NO in col 2, DOC DATE in col 3.
+  // Find the header row dynamically.
+  // Look for a row that contains BOTH 'SNO.' AND 'ACCOUNT NAME' anywhere in the row.
+  // This handles two known layouts:
+  //   Normal:  col0=SNO., col1=ACCOUNT NAME, col2=DOC DATE/DOC NO, ...
+  //   Variant: col0=ACCOUNT NAME, col1=SNO., col2=DOC DATE, col3=DOC NO, ...
+  // All column positions are then resolved by scanning the actual header row content.
   let headerRowIdx = -1;
   for (let i = 0; i < Math.min(rows.length, 10); i++) {
     const r = rows[i] || [];
-    const c0 = r[0] ? String(r[0]).trim().toUpperCase() : '';
-    const c1 = r[1] ? String(r[1]).trim().toUpperCase() : '';
-    if (c0 === 'SNO.' || c0 === 'SNO') {
-      if (c1.includes('ACCOUNT NAME') || c1 === 'ACCOUNT NAME') {
-        headerRowIdx = i;
-        break;
-      }
+    const cells = r.map(x => x ? String(x).trim().toUpperCase() : '');
+    const hasSno = cells.some(c => c === 'SNO.' || c === 'SNO');
+    const hasAccName = cells.some(c => c.includes('ACCOUNT NAME'));
+    if (hasSno && hasAccName) {
+      headerRowIdx = i;
+      break;
     }
   }
   if (headerRowIdx < 0) {
@@ -1121,6 +1121,7 @@ function parseLogic(rows) {
   let colDebit = findCol('DEBIT');
   let colCredit = findCol('CREDIT');
   let colRunning = findCol('RUNNING BALANCE', 'RUNNING BAL');
+  let colAccount = findCol('ACCOUNT NAME');
   // Defaults if header not found at all
   if (colDocNo < 0) colDocNo = 2;
   if (colDocDate < 0) colDocDate = 3;
@@ -1128,13 +1129,14 @@ function parseLogic(rows) {
   if (colDebit < 0) colDebit = 5;
   if (colCredit < 0) colCredit = 6;
   if (colRunning < 0) colRunning = 7;
+  if (colAccount < 0) colAccount = 1;  // default: col 2 (0-indexed: 1)
 
   const accounts = {};  // accountName -> { txns, openingBalance, closingBalance }
   let currentAccount = null;
 
   for (let i = dataStart; i < rows.length; i++) {
     const r = rows[i] || [];
-    const sno = r[0], account = r[1];
+    const sno = r[0], account = r[colAccount];
     const docNo = r[colDocNo], docDate = r[colDocDate];
     const narration = r[colNarration];
     const debit = toNum(r[colDebit]), credit = toNum(r[colCredit]);
@@ -1478,7 +1480,18 @@ function guessAccountTagTally(rows, filename) {
         for (const p of ['SR', 'DN']) {
           if (base.startsWith(p) && base.length > p.length) base = base.slice(p.length);
         }
-        const tagMap = { 'BH': 'BH', 'RRB': 'RR', 'GLVS': 'LEVIS', 'WC': 'WC', 'NCL': 'MEGHA', 'KGMF': 'KKCL', 'KSPG': 'KKCL', 'KOTH': 'KKCL' };
+        const tagMap = {
+          'BH': 'BH', 'RRB': 'RR', 'GLVS': 'LEVIS', 'WC': 'WC', 'NCL': 'MEGHA',
+          'KGMF': 'KKCL', 'KSPG': 'KKCL', 'KOTH': 'KKCL',
+          'TW': 'TWILLS', 'GFOT': 'TWILLS', 'TLS': 'TWILLS',
+          'BL': 'BLACKBERRYS', 'SPBL': 'BLACKBERRYS',
+          'ZO': 'ZOLA',
+          'SD': 'SWEETDREAMS',
+          'BB': 'BIBA',
+          'DL': 'DEAL',
+          'MC': 'MONTECARLO',
+          'W': 'WC', 'WS': 'WC',
+        };
         if (tagMap[base]) return tagMap[base];
         return base;
       }
@@ -1486,7 +1499,14 @@ function guessAccountTagTally(rows, filename) {
   }
   // Fallback: try filename
   const fn = filename.toUpperCase();
-  for (const [tag, kw] of [['BH', '_BH_'], ['RR', '_RR_'], ['LEVIS', 'LEVIS'], ['WC', '_WC_'], ['MEGHA', 'MEGHA'], ['NABRANGPUR', 'NABRANGPUR'], ['JEYPORE', 'JEYPORE']]) {
+  for (const [tag, kw] of [
+    ['BH', '_BH_'], ['RR', '_RR_'], ['LEVIS', 'LEVIS'], ['WC', '_WC_'],
+    ['MEGHA', 'MEGHA'], ['NABRANGPUR', 'NABRANGPUR'], ['JEYPORE', 'JEYPORE'],
+    ['TWILLS', 'TWILL'], ['BLACKBERRYS', 'BLACKBERR'], ['ZOLA', 'ZOLA'],
+    ['SWEETDREAMS', 'SWEETDREAM'], ['SWEETDREAMS', 'SWEET_DREAM'],
+    ['BIBA', 'BIBA'], ['DEAL', 'DEAL'], ['MONTECARLO', 'MONTECARLO'],
+    ['MONTECARLO', 'MONTE_CARLO'],
+  ]) {
     if (fn.includes(kw)) return tag;
   }
   return '?';
@@ -1506,16 +1526,40 @@ function guessAccountTagLogic(accountName, txns) {
     [/\bNABRANGPUR\b/, 'NABRANGPUR'],
     [/\bJEYPORE\b/, 'JEYPORE'],
     [/\bMFK\b|\bKKCL\b/, 'KKCL'],
+    [/\bTWILLS\b|\bTWILL\b/, 'TWILLS'],
+    [/\bBLACKBERRY\b|\bBLACKBERRYS\b|\bBLACKBERRIES\b/, 'BLACKBERRYS'],
+    [/\bZOLA\b/, 'ZOLA'],
+    [/\bSWEET\s*DREAM/, 'SWEETDREAMS'],
+    [/\bBIBA\b/, 'BIBA'],
+    [/\bDEAL\b/, 'DEAL'],
+    [/\bMONTE\s*CARLO\b/, 'MONTECARLO'],
   ];
   for (const [re, tag] of patterns) {
     if (re.test(an)) return tag;
   }
-  // Look at first sales bill in this account's txns
+  // Look at first sales bill in this account's txns (skip payment/adjustment prefixes)
+  const skipPrefixes = new Set(['NEFT', 'CHQ', 'IMPS', 'RTGS', 'BR', 'JC', 'JJ', 'JVBF', 'JD', 'B']);
   for (const t of txns) {
     const ref = (t.docNo || '').toUpperCase();
     const m = ref.match(/^([A-Z]+)/);
-    if (m) {
-      const tagMap = { 'BH': 'BH', 'RRB': 'RR', 'JRRB': 'RR', 'GLVS': 'LEVIS', 'WC': 'WC', 'NCL': 'MEGHA', 'KGMF': 'KKCL', 'KSPG': 'KKCL', 'KOTH': 'KKCL', 'JSBH': 'BH', 'JNCL': 'MEGHA', 'JCBH': 'BH' };
+    if (!m) continue;
+    if (skipPrefixes.has(m[1])) continue;  // skip non-brand prefixes
+    if (/^BR\d{8}/.test(ref)) continue;   // skip date-embedded receipt refs like BR20250413...
+    if (/^J\d/.test(ref)) continue;        // skip J64G2... style adjustment journals
+    {
+      const tagMap = {
+        'BH': 'BH', 'RRB': 'RR', 'JRRB': 'RR', 'GLVS': 'LEVIS', 'WC': 'WC', 'NCL': 'MEGHA',
+        'KGMF': 'KKCL', 'KSPG': 'KKCL', 'KOTH': 'KKCL',
+        'JSBH': 'BH', 'JNCL': 'MEGHA', 'JCBH': 'BH',
+        'TW': 'TWILLS', 'GFOT': 'TWILLS', 'TLS': 'TWILLS',
+        'BL': 'BLACKBERRYS', 'SPBL': 'BLACKBERRYS', 'BLSR': 'BLACKBERRYS',
+        'ZO': 'ZOLA', 'ZOSR': 'ZOLA',
+        'SD': 'SWEETDREAMS', 'SDSR': 'SWEETDREAMS',
+        'BB': 'BIBA', 'BBSR': 'BIBA',
+        'DL': 'DEAL', 'DLSR': 'DEAL',
+        'MC': 'MONTECARLO', 'MCSR': 'MONTECARLO',
+        'W': 'WC', 'WSR': 'WC',
+      };
       if (tagMap[m[1]]) return tagMap[m[1]];
     }
   }
